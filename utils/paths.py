@@ -18,6 +18,7 @@ SCREENSHOTS_DIR: Path = ARTIFACTS_DIR / "screenshots"
 CONSOLE_LOGS_DIR: Path = ARTIFACTS_DIR / "console_logs"
 FAILURE_DOM_DIR: Path = ARTIFACTS_DIR / "failure_dom"
 LOGS_DIR: Path = ARTIFACTS_DIR / "logs"
+DOWNLOADS_DIR: Path = ARTIFACTS_DIR / "downloads"
 REPORTS_DIR: Path = PROJECT_ROOT / "reports"
 
 
@@ -30,6 +31,7 @@ def ensure_artifact_directories() -> None:
         CONSOLE_LOGS_DIR,
         FAILURE_DOM_DIR,
         LOGS_DIR,
+        DOWNLOADS_DIR,
         REPORTS_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)

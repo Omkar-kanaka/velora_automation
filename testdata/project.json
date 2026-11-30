@@ -90,6 +90,11 @@
       "sample_feedback": "Please add an endpoint to update the greeting message dynamically in PostgreSQL."
     }
   },
+  "specs_downloads": {
+    "_comment": "Optional: pin SPEC-* tests to a run with ready specs. Leave null to auto-discover a 'spec_ready' run via the API.",
+    "project_id": null,
+    "run_id": null
+  },
   "new_run": {
     "sample_iteration_prompt": "Add user authentication and rate limiting to the existing endpoints.",
     "sample_iteration_prompt_short": "Implement JWT bearer token authentication.",

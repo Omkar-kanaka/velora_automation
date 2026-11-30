@@ -3,8 +3,9 @@
 - **Functional Area:** End-to-End Run Lifecycle (Step 1 Composer, Step 2 Run Setup, Stage 1 Kickoff, Stage 2 Pick my Brain, Stage 3 Specs In-Progress & 10-File Review, Download, Request Changes Drawer, and Stage 4 Delivery)
 - **Test Suite References:**
   - [`tests/projects/test_run_workflow.py`](../../tests/projects/test_run_workflow.py) (`RUN-01` to `RUN-11`, `RUN-E2E`)
-- **Pytest Markers:** `@pytest.mark.projects`, `@pytest.mark.workflow`, `@pytest.mark.smoke`, `@pytest.mark.ui`
-- **Total Test Cases:** 16
+  - [`tests/projects/test_specs_download.py`](../../tests/projects/test_specs_download.py) (`SPEC-01` to `SPEC-04`)
+- **Pytest Markers:** `@pytest.mark.projects`, `@pytest.mark.workflow`, `@pytest.mark.smoke`, `@pytest.mark.regression`, `@pytest.mark.ui`
+- **Total Test Cases:** 20
 
 ---
 
@@ -20,9 +21,24 @@
 | `RUN-06` | P0 | Negative / UI | Stage 3 in-progress generation & drawer restrictions | 1. Click **Continue to Specs**<br>2. Inspect `/specs` during generation | Stepper shows Step 3: 'Writing the specs...'. **Continue to Delivery** is disabled. Clicking **Request changes** opens side drawer with disabled textarea ('Updating the specs...') and disabled **Send** button. | Automated (Smoke) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-07` | P0 | Positive | Specs generation settlement | 1. Wait dynamically for specs writing to complete | Stepper updates to Step 3: 'Ready for your review', generated timestamp displays, and **Continue to Delivery** becomes enabled. | Automated (Smoke) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-08` | P0 | Positive / Verification | **Exhaustive 10-File Specification Review** | 1. Sequentially click each of the 10 specification tabs (`specification.md`, `ui_design.md`, `hld.md`, `pm.md`, `infra.md`, `lld.md`, `e2e_testing.md`, `frontend_testing.md`, `backend_testing.md`, `design_patterns.md`) | Each tab activates, displays selected pill state, URL updates with `?file=<tab>`, and preview renders non-empty markdown containing Hospital Management System keywords. | Automated (Smoke) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
-| `RUN-09` | P1 | Positive | Specification download flow | 1. On `/specs`, click **Download ⌄**<br>2. Intercept browser download event | File download initiates cleanly, saving the specifications archive (`.zip` / `.md`) locally without network errors. | Automated (Regression) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
+| `RUN-09` | P1 | Positive | Specification download flow (after specs generation) | 1. On `/specs`, click **Download ⌄** and inspect the menu<br>2. Click **Download all specs** and open the archive<br>3. Download each of the 10 files individually from the menu | Menu lists **Download all specs** (`<slug>-run-1-specs.zip · 10 files`) + 10 files each labelled `vN`. Zip holds exactly the 10 `.md` files, each non-empty. Each single download is saved as `<file>.md` and is identical to its zip copy. Files are kept under `artifacts/downloads/<test name>/`. | Automated (Regression) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-10` | P1 | Positive | Request changes drawer in ready state | 1. When specs are ready, click **Request changes**<br>2. Enter modification feedback into now-enabled textarea<br>3. Inspect **Send** button<br>4. Click close (**X**) | Drawer displays editable input and enabled **Send** button. Closing the drawer dismisses it without unpersisted mutations. | Automated (Regression) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-11` | P0 | Positive | Advance to Stage 4 (Delivery) | 1. On `/specs`, click **Continue to Delivery** | Application advances to Step 4: Delivery, and stepper/URL updates to reflect delivery phase. | Automated (Smoke) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
+
+---
+
+## Specs Downloads & Deep Links (`SPEC`)
+
+- **Functional Area:** Stage 3 Specs **Download ⌄** menu (full archive + per-file downloads) and `?file=` tab deep links.
+- **Test Suite Reference:** [`tests/projects/test_specs_download.py`](../../tests/projects/test_specs_download.py)
+- **Precondition:** An existing run whose specs are ready (`spec_ready`). The `ready_specs_run` fixture discovers one via the API (or uses `specs_downloads.project_id/run_id` from `testdata/project.json`) and **skips** when none exists. Read-only: no LLM generation is triggered.
+
+| ID | Priority | Type | Scenario | Steps | Expected Result | Automation Status | Automated Test Function | Linked Bug |
+| :--- | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
+| `SPEC-01` | P1 | UI / Data | Download menu lists the full archive and every spec file with its version | 1. Open `/specs` of a ready run<br>2. Click **Download ⌄**<br>3. Inspect menu items | 11 items: **Download all specs** (`<slug>-run-<n>-specs.zip · 10 files`) followed by the 10 spec files, each labelled `vN` equal to the backend `latest_version`. | Automated (Regression) | `test_download_menu_lists_all_specs_and_each_file_with_version` | - |
+| `SPEC-02` | P1 | Positive | Download all specs as a zip archive | 1. Click **Download ⌄** -> **Download all specs**<br>2. Open the saved archive | File is named `<slug>-run-<n>-specs.zip`, is a valid zip, and contains exactly the 10 expected `.md` files, each non-empty. | Automated (Regression) | `test_download_all_specs_zip_contains_all_nonempty_markdown_files` | - |
+| `SPEC-03` | P1 | Positive | Download a single spec file | 1. Click **Download ⌄** -> a file entry (`specification.md`, `hld.md`, `pm.md`)<br>2. Download the full archive too and compare | Saved file is named exactly `<file>.md`, is non-empty, and its content is identical to the same file inside the zip. | Automated (Regression) | `test_download_single_spec_file_matches_zip_copy` | - |
+| `SPEC-04` | P2 | UI | Spec tab selection syncs with `?file=` query param | 1. Click the **hld.md** tab<br>2. Open `/specs?file=lld` directly | URL becomes `/specs?file=hld` with **hld.md** selected; deep link opens with **lld.md** selected and its content rendered. | Automated (Regression) | `test_spec_tab_selection_syncs_with_file_query_param` | - |
 
 ---
 

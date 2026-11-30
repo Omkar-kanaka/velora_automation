@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from collections.abc import Generator
@@ -44,6 +45,7 @@ from utils.paths import (
     AUTH_IDB_FILE,
     AUTH_STATE_FILE,
     AUTH_TOKEN_FILE,
+    DOWNLOADS_DIR,
     PROJECT_DATA_FILE,
     SETTINGS_DATA_FILE,
     ensure_artifact_directories,
@@ -675,6 +677,81 @@ def track_and_cleanup_project(
                 logger.info("Cleaned up QA project id=%s before test completion (HTTP %d)", project_id, resp.status_code)
             except Exception as exc:
                 logger.warning("Failed to clean up project id=%s: %s", project_id, exc)
+
+
+@pytest.fixture(scope="function")
+def downloads_dir(request: pytest.FixtureRequest) -> Path:
+    """Per-test folder for browser downloads: artifacts/downloads/<test name>/ (emptied at test start, kept after)."""
+    target = DOWNLOADS_DIR / re.sub(r"[^\w.-]+", "_", request.node.name)
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True, exist_ok=True)
+    logger.info("Downloads for this test are saved to: %s", target)
+    return target
+
+
+@pytest.fixture(scope="function")
+def fetch_project(
+    browser_session: BrowserSession,
+    project_service: ProjectService,
+):
+    """Factory returning the backend's current view of a project (GET /v1/projects/<id>)."""
+
+    def _fetch(project_id: str) -> dict[str, Any]:
+        token = browser_session.bearer_token
+        if not token:
+            raise RuntimeError("No authenticated Bearer token was captured for backend API calls.")
+        return project_service.get_project(project_id, bearer_token=token)
+
+    return _fetch
+
+
+@pytest.fixture(scope="function")
+def ready_specs_run(
+    authenticated_user: UserCredentials,
+    browser_session: BrowserSession,
+    project_service: ProjectService,
+    project_test_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Locate an existing run whose specs are ready for review (read-only; nothing is created).
+
+    Uses ``specs_downloads.project_id/run_id`` from testdata/project.json when set, otherwise
+    discovers the first project whose latest run is ``spec_ready`` with a full document set.
+    Skips the test when no such run exists in the environment.
+    """
+    if not browser_session.bearer_token:
+        browser_session.page.wait_for_timeout(1000)
+    token = browser_session.bearer_token
+    if not token:
+        raise RuntimeError("No authenticated Bearer token was captured for backend API calls.")
+
+    expected_count = len(project_test_data["hello_world_workflow"]["expected_specs_tabs"])
+    pinned = project_test_data.get("specs_downloads", {})
+    candidates: list[tuple[str, str]] = []
+    if pinned.get("project_id") and pinned.get("run_id"):
+        candidates.append((pinned["project_id"], pinned["run_id"]))
+    else:
+        listing = project_service.list_projects(bearer_token=token).json_body or {}
+        for project in listing.get("projects", []):
+            latest = project.get("latest_run") or {}
+            if latest.get("status") == "spec_ready" and latest.get("run_id"):
+                candidates.append((project["id"], latest["run_id"]))
+
+    for project_id, run_id in candidates:
+        documents = project_service.list_run_documents(run_id, bearer_token=token)
+        if len(documents) < expected_count:
+            continue
+        project = project_service.get_project(project_id, bearer_token=token)
+        run = next((r for r in project_service.list_runs(project_id, bearer_token=token) if r["run_id"] == run_id), {})
+        logger.info("Using ready-specs run %s of project '%s' (%s)", run_id, project.get("name"), project_id)
+        return {
+            "project_id": project_id,
+            "project_name": project.get("name", ""),
+            "run_id": run_id,
+            "run_number": run.get("run_number", 1),
+            "documents": documents,
+        }
+
+    pytest.skip("No run with ready specs found (status 'spec_ready' with a full document set) in this environment.")
 
 
 @pytest.fixture(scope="session")

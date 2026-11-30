@@ -17,6 +17,7 @@ class SidebarComponent(BasePage):
     sidebar_root = '[data-slot="sidebar"]'
     collapse_sidebar_button = 'button[aria-label="Collapse sidebar"]'
     expand_sidebar_button = 'button[aria-label="Expand sidebar"]'
+    sidebar_project_links = '[data-slot="sidebar"] a[data-sidebar="menu-button"][href^="/app/projects/"]'
 
     def open_user_menu(self, email: str | None = None) -> "SidebarComponent":
         if email:
@@ -54,6 +55,13 @@ class SidebarComponent(BasePage):
         else:
             trigger = self.page.get_by_role("button", name=self.user_menu_email_pattern).first
         return self.is_locator_visible(trigger)
+
+    def is_project_listed(self, project_name: str, timeout_ms: int = 3000) -> bool:
+        """Check whether a project link with exactly this name is shown in the sidebar Projects list."""
+        link = self.page.locator(self.sidebar_project_links).filter(
+            has=self.page.get_by_text(project_name, exact=True)
+        ).first
+        return self.is_locator_visible(link, timeout_ms=timeout_ms)
 
     def wait_for_sidebar_ready(self) -> None:
         self.wait_for_loading_settled()

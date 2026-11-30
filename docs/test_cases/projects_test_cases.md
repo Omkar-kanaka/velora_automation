@@ -4,8 +4,9 @@
 - **Test Suite References:**
   - [`tests/projects/test_new_project.py`](../../tests/projects/test_new_project.py) (`PROJ-01` to `PROJ-12`)
   - [`tests/projects/test_projects_list.py`](../../tests/projects/test_projects_list.py) (`LIST-01` to `LIST-03`)
+  - [`tests/projects/test_project_detail.py`](../../tests/projects/test_project_detail.py) (`PDET-01` to `PDET-04`)
 - **Pytest Markers:** `@pytest.mark.projects`, `@pytest.mark.projects_list`, `@pytest.mark.smoke`, `@pytest.mark.regression`
-- **Total Test Cases:** 15
+- **Total Test Cases:** 20
 
 ---
 
@@ -36,3 +37,14 @@
 | `LIST-01` | P1 | UI | Empty state displays when no projects exist | 1. With a fresh account/empty project list, open `/app/projects` | Displays empty state notice and a **Start a new project** CTA navigating to `/app`. | Automated (Regression) | `test_projects_empty_state_and_start_cta_for_new_account` | - |
 | `LIST-02` | P0 | Positive | Newly created project appears in Projects list & sidebar badge | 1. Create a project on `/app`<br>2. Navigate to **All projects** (`/app/projects`) | New project is visible in the list and the sidebar **All projects** count badge increments by 1. | Automated (Smoke) | `test_newly_created_project_appears_in_list_and_increments_sidebar_badge` | - |
 | `LIST-03` | P1 | Positive | Open an existing project from Projects list | 1. On `/app/projects`, click an existing project card/item | Opens that project's detail/run screen with its saved title and configuration intact. | Automated (Regression) | `test_opening_existing_project_navigates_to_project_detail` | - |
+
+---
+
+## 3. Project Detail — Rename (`PDET`)
+
+| ID | Priority | Type | Scenario | Steps | Expected Result | Automation Status | Automated Test Function | Linked Bug |
+| :--- | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
+| `PDET-01` | P1 | Positive | Rename a project via the inline editor | 1. Open a project detail page<br>2. Click **Edit project name** (input is prefilled with the current name)<br>3. Enter a new name and click **Save**<br>4. Reload the page | Heading shows the new name; sidebar lists the new name (old one gone) without a reload; backend `GET /v1/projects/<id>` returns the new name; name persists after reload. | Automated (Regression) | `test_rename_project_saves_new_name` | - |
+| `PDET-02` | P2 | Negative | Cancel / Escape discards an edited name | 1. Click **Edit project name**, type a new name, click **Cancel**<br>2. Repeat and press **Escape** | Editor closes both times, heading keeps the original name, backend name unchanged. | Automated (Regression) | `test_cancel_rename_keeps_original_name` | - |
+| `PDET-03` | P2 | Negative / Validation | Save with an empty name | 1. Click **Edit project name**<br>2. Clear the input and click **Save** | Inline error **Enter a project name.** is shown, the editor stays open, and the backend name is unchanged. | Automated (Regression) | `test_rename_with_empty_name_shows_validation_error` | - |
+| `PDET-04` | P3 | Boundary | Project name length limit | 1. Click **Edit project name**<br>2. Type 250 characters | Input has `maxlength=200` and keeps only the first 200 characters. | Automated (Regression) | `test_rename_input_limits_name_to_200_characters` | - |
