@@ -19,6 +19,7 @@ from core.api.api_client_interface import IApiClient
 from core.api.health_service import HealthService
 from core.api.playwright_api_client import PlaywrightApiClient
 from core.api.project_service import ProjectService
+from core.api.settings_service import SettingsService
 from core.api.token_provider import TokenProvider
 from core.factories.driver_factory import BrowserSession, DriverFactory
 from core.factories.login_factory import LoginFactory
@@ -175,6 +176,19 @@ def project_service(
     token_provider: TokenProvider,
 ) -> ProjectService:
     return ProjectService(
+        api_client=backend_api_client,
+        base_url=app_config.backend_api_url,
+        token_provider=token_provider,
+    )
+
+
+@pytest.fixture(scope="session")
+def settings_service(
+    backend_api_client: IApiClient,
+    app_config: BaseConfig,
+    token_provider: TokenProvider,
+) -> SettingsService:
+    return SettingsService(
         api_client=backend_api_client,
         base_url=app_config.backend_api_url,
         token_provider=token_provider,
@@ -723,6 +737,39 @@ def authenticated_user(
         login_page.login_and_wait_for_app(users.email, users.password)
 
     return users
+
+
+@pytest.fixture(scope="function")
+def ai_model_settings(
+    authenticated_user: UserCredentials,
+    browser_session: BrowserSession,
+    settings_service: SettingsService,
+) -> dict[str, Any]:
+    """Backend source of truth for the AI model card mode (GET /v1/settings -> 'model').
+
+    'managed_by_config': True  -> card is read-only ("Managed by the server config.", no Edit)
+    'managed_by_config': False -> card shows '<provider> · <model>' summary with an Edit button
+    """
+    if not _is_token_fresh(browser_session.bearer_token):
+        browser_session.page.wait_for_timeout(1000)
+    if not browser_session.bearer_token:
+        raise RuntimeError("No authenticated Bearer token was captured for backend API calls.")
+    model_settings = settings_service.get_ai_model_settings(browser_session.bearer_token)
+    logger.info(
+        "AI model settings: managed_by_config=%s configured=%s provider=%s",
+        model_settings.get("managed_by_config"),
+        model_settings.get("configured"),
+        model_settings.get("provider"),
+    )
+    return model_settings
+
+
+@pytest.fixture(scope="function")
+def editable_ai_model(ai_model_settings: dict[str, Any]) -> dict[str, Any]:
+    """Skip AI model edit-form tests when the backend manages the model via server config."""
+    if ai_model_settings.get("managed_by_config"):
+        pytest.skip("AI model is managed by the server config (managed_by_config=true); edit form is not available.")
+    return ai_model_settings
 
 
 # ----------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Settings Configuration & Connectivity Test Suite (/app/settings) — SET-01 through SET-07."""
+"""Settings Configuration & Connectivity Test Suite (/app/settings) — SET-01 through SET-15."""
 
 from typing import Any
 
@@ -17,15 +17,41 @@ def test_settings_displays_database_ai_model_and_storage_sections(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
+    ai_model_settings: dict[str, Any],
 ) -> None:
-    """SET-01: Settings page renders Database, AI model, and Storage sections with active status."""
+    """SET-01: Settings page renders all 3 sections; AI model card matches backend managed_by_config mode."""
     settings_page.open()
 
     assert settings_page.get_heading_text() == "Settings"
     assert settings_page.is_database_section_visible()
     assert settings_page.is_ai_model_section_visible()
     assert settings_page.is_storage_section_visible()
-    assert settings_test_data["ai_model_expected_text"] in settings_page.get_ai_model_section_text()
+
+    managed_text = settings_test_data["ai_model"]["managed_by_config_text"]
+    ai_section_text = settings_page.get_ai_model_section_text()
+
+    if ai_model_settings.get("managed_by_config"):
+        # Server-managed mode: read-only notice, no Edit control
+        assert managed_text in ai_section_text, (
+            f"Backend reports managed_by_config=true but card text was: '{ai_section_text}'"
+        )
+        assert not settings_page.is_ai_model_edit_button_visible(timeout_ms=1000), (
+            "Edit button must be hidden when the AI model is managed by server config"
+        )
+    else:
+        # UI-editable mode: '<provider> · <model>' summary with an Edit control
+        assert managed_text not in ai_section_text, (
+            f"Backend reports managed_by_config=false but card still shows '{managed_text}'"
+        )
+        assert settings_page.is_ai_model_edit_button_visible(), (
+            "Edit button must be visible when the AI model is editable"
+        )
+        configured_model = ai_model_settings.get("model")
+        if ai_model_settings.get("configured") and configured_model:
+            summary = settings_page.get_ai_model_header_summary()
+            assert configured_model in summary, (
+                f"Expected configured model '{configured_model}' in AI model summary, got '{summary}'"
+            )
 
 
 @pytest.mark.regression
@@ -360,6 +386,7 @@ def test_ai_model_edit_form_expands_and_cancel_restores_summary(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
+    editable_ai_model: dict[str, Any],
 ) -> None:
     """SET-11: Expanding AI Model Edit form, verifying masked API key, and clicking Cancel preserves saved config."""
     settings_page.open()
@@ -383,6 +410,7 @@ def test_ai_model_dropdown_options_match_expected_providers(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
+    editable_ai_model: dict[str, Any],
 ) -> None:
     """SET-12: AI Model provider dropdown contains all supported providers."""
     expected_providers = settings_test_data["ai_model"]["all_provider_options"]
@@ -407,6 +435,7 @@ def test_ai_model_test_connection_fails_with_invalid_api_key(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
+    editable_ai_model: dict[str, Any],
 ) -> None:
     """SET-13: AI Model Test connection with an invalid API key displays an error feedback message."""
     ai_data = settings_test_data["ai_model"]
@@ -439,6 +468,7 @@ def test_ai_model_connectivity_across_configured_providers(
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
     profile_name: str,
+    editable_ai_model: dict[str, Any],
 ) -> None:
     """SET-14: Test connection for configured AI model providers using API keys from .env."""
     ai_data = settings_test_data["ai_model"]
@@ -479,6 +509,7 @@ def test_ai_model_cancel_preserves_baseline_config(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
+    editable_ai_model: dict[str, Any],
 ) -> None:
     """SET-15: Modifying AI model form fields and clicking Cancel discards changes and preserves baseline summary."""
     settings_page.open()
