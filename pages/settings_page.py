@@ -297,6 +297,10 @@ class SettingsPage(BasePage):
         header = section.locator("header").first
         return header.inner_text().strip()
 
+    def is_ai_model_edit_button_visible(self, timeout_ms: int = 3000) -> bool:
+        edit_btn = self._ai_section().get_by_role("button", name=self.edit_button_name)
+        return self.is_locator_visible(edit_btn, timeout_ms=timeout_ms)
+
     def open_ai_model_edit_form(self) -> "SettingsPage":
         section = self._ai_section()
         edit_btn = section.get_by_role("button", name=self.edit_button_name)

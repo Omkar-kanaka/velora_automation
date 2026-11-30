@@ -1,5 +1,4 @@
 {
-  "ai_model_expected_text": "Managed by the server config.",
   "database": {
     "temp_edit_port": "15432",
     "invalid_port": "19999",
@@ -67,6 +66,7 @@
     "expected_malformed_text": "Use an absolute path."
   },
   "ai_model": {
+    "managed_by_config_text": "Managed by the server config.",
     "invalid_api_key": "sk-invalid-test-api-key-xyz1234567890",
     "expected_success_feedback": "Connection works.",
     "all_provider_options": [
