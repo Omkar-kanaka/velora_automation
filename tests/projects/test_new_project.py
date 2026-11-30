@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from config.config import UserCredentials
+from config.config import UserCredentials, get_env_secret
 from pages.projects.meeting_notes_modal import MeetingNotesModal
 from pages.projects.new_project_page import NewProjectPage
 from pages.projects.repository_modal import RepositoryModal
@@ -295,9 +295,13 @@ def test_repository_private_valid_token_full_workflow_to_start_answering(
     project_test_data: dict[str, Any],
     track_and_cleanup_project: Any,
 ) -> None:
-    """PROJ-07-VALID-TOKEN: Private repository with valid PAT token passes kickoff and enables 'Start answering'."""
+    """PROJ-07-VALID-TOKEN: Private repository with valid PAT token (from .env) passes kickoff and enables 'Start answering'."""
     repo = project_test_data["repository"]
     private_cfg = repo.get("private_repository", {})
+    token_env = private_cfg.get("valid_token_env", "GITHUB_PRIVATE_REPO_TOKEN")
+    valid_token = get_env_secret(token_env)
+    if not valid_token:
+        pytest.skip(f"Skipping: no private repository access token configured in .env for '{token_env}'")
 
     new_project_page.open()
     new_project_page.wait_until_loaded()
@@ -308,7 +312,7 @@ def test_repository_private_valid_token_full_workflow_to_start_answering(
     repository_modal.select_private()
     repository_modal.enter_repository_link(private_cfg.get("valid_url", repo["valid_url"]))
     repository_modal.enter_branch(private_cfg.get("valid_branch", "main"))
-    repository_modal.enter_access_token(private_cfg["valid_token"])
+    repository_modal.enter_access_token(valid_token)
     repository_modal.click_add_repository(expect_close=True)
 
     assert not repository_modal.is_open()

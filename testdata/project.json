@@ -19,7 +19,7 @@
     "private_repository": {
       "valid_url": "https://github.com/omkar391/private-crm-testing.git",
       "valid_branch": "main",
-      "valid_token": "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",
+      "valid_token_env": "GITHUB_PRIVATE_REPO_TOKEN",
       "invalid_token": "invalid_access_token_xyz999",
       "expected_chip_text": "private-crm-testing"
     }
