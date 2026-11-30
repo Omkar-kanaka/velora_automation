@@ -15,9 +15,14 @@ from utils.paths import USER_DATA_FILE
 load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env", override=False)
 
 
+def get_env_secret(env_var_name: str) -> str:
+    """Retrieve a secret (API key, access token) from environment variables (.env)."""
+    return os.getenv(env_var_name, "").strip()
+
+
 def get_llm_api_key(env_var_name: str) -> str:
     """Retrieve an LLM API key from environment variables (.env)."""
-    return os.getenv(env_var_name, "").strip()
+    return get_env_secret(env_var_name)
 
 
 def _get_bool(env_var: str, default: bool) -> bool:
