@@ -210,10 +210,39 @@ class RunQuestionsPage(BasePage):
                     self.logger.info("Round %d: No suggested chip found, typing confirmation...", round_idx)
                     self.fill_custom_answer("Yes, proceed as planned.")
 
+            # Some chips (e.g. 'Yes, generate' on the final confirmation) submit on click,
+            # so only press Submit when it is actually offered.
+            outcome = self._wait_for_submit_or_completion(question_text)
+            if outcome == "completion":
+                self.logger.info("Round %d: chip submitted directly; completion card reached.", round_idx)
+                break
+            if outcome == "next_question":
+                self.logger.info("Round %d: chip submitted directly; next question shown.", round_idx)
+                continue
             self.submit_answer()
             self.wait_ms(1500, reason="Wait for question transition animation")
 
         return self
+
+    def _wait_for_submit_or_completion(self, previous_question: str, timeout_ms: int = 10000) -> str:
+        """After answering, detect what the UI offers next.
+
+        Returns 'submit' (enabled Submit answer button), 'completion' (completion card),
+        or 'next_question' (the chip submitted itself and a different question is shown).
+        """
+        submit_btn = self.page.locator(self.submit_answer_button_enabled).first
+        deadline = time.time() + timeout_ms / 1000.0
+        while time.time() < deadline:
+            if submit_btn.is_visible():
+                return "submit"
+            if self.is_completion_card_visible(timeout_ms=300):
+                return "completion"
+            if self.has_unanswered_question(timeout_ms=300):
+                current = self.get_current_question_text()
+                if current and current != previous_question:
+                    return "next_question"
+            self.page.wait_for_timeout(300)
+        return "submit"  # let submit_answer() raise a clear timeout if neither appeared
 
     def toggle_answered_accordion(self) -> "RunQuestionsPage":
         """Toggle the 'Answered so far' accordion view."""

@@ -9,7 +9,10 @@ Covers:
 - Stage 4 (Delivery): Transition via 'Continue to Delivery'.
 """
 
+import re
 import time
+import zipfile
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -33,6 +36,7 @@ def test_complete_hms_run_workflow_lifecycle_e2e(
     run_specs_page: RunSpecsPage,
     project_test_data: dict[str, Any],
     track_and_cleanup_project: Any,
+    downloads_dir: Path,
 ) -> None:
     """RUN-01 through RUN-11: Full End-to-End Hello World Run Lifecycle without FRD attachment."""
     workflow_data = project_test_data.get("hello_world_workflow") or project_test_data["hms_workflow"]
@@ -119,13 +123,32 @@ def test_complete_hms_run_workflow_lifecycle_e2e(
         assert has_domain_term, f"Domain keywords missing in document '{tab_name}'"
 
     # ------------------------------------------------------------------
-    # RUN-09: Download Flow Automation
+    # RUN-09: Download Flow (menu -> full zip -> every single file)
+    # Files are kept under artifacts/downloads/<test name>/
     # ------------------------------------------------------------------
-    downloaded_file = run_specs_page.trigger_download(timeout_ms=15000)
-    assert downloaded_file.suggested_filename != ""
-    assert any(
-        downloaded_file.suggested_filename.endswith(ext) for ext in [".zip", ".md", ".tar.gz", ".json"]
-    )
+    run_specs_page.open_download_menu()
+    menu_items = run_specs_page.get_download_menu_items()
+    run_specs_page.close_download_menu()
+    assert len(menu_items) == len(expected_tabs) + 1, f"Unexpected Download menu items: {menu_items}"
+    assert menu_items[0]["label"] == "Download all specs"
+    assert re.search(rf"-run-1-specs\.zip · {len(expected_tabs)} files$", menu_items[0]["detail"])
+    file_menu = {item["label"]: item["detail"] for item in menu_items[1:]}
+    assert sorted(file_menu) == sorted(expected_tabs)
+    assert all(re.fullmatch(r"v\d+", detail) for detail in file_menu.values()), f"Bad version labels: {file_menu}"
+
+    zip_path = run_specs_page.download_all_specs(downloads_dir / "all")
+    assert re.match(r"^.+-run-1-specs\.zip$", zip_path.name), f"Unexpected zip file name: {zip_path.name}"
+    with zipfile.ZipFile(zip_path) as archive:
+        zip_contents = {name: archive.read(name).decode("utf-8") for name in archive.namelist()}
+    assert sorted(zip_contents) == sorted(expected_tabs)
+    assert all(len(text.strip()) > 50 for text in zip_contents.values()), "A spec file inside the zip is empty"
+
+    for file_name in expected_tabs:
+        single_path = run_specs_page.download_spec_file(file_name, downloads_dir / "files")
+        assert single_path.name == file_name
+        assert single_path.read_text(encoding="utf-8") == zip_contents[file_name], (
+            f"Downloaded {file_name} differs from its copy in the zip"
+        )
 
     # ------------------------------------------------------------------
     # RUN-10: Request Changes Flow (Completed / Ready State)

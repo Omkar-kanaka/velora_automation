@@ -1,6 +1,7 @@
 """Page Object for Velora Stage 3: Specs (/specs) Review & Verification."""
 
 import time
+from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import Download, Locator, TimeoutError as PlaywrightTimeoutError
@@ -23,7 +24,9 @@ class RunSpecsPage(BasePage):
 
     # Action buttons
     download_trigger_button = 'button:has-text("Download"), a:has-text("Download"), [data-slot="dropdown-menu-trigger"]:has-text("Download"), [data-slot="button"]:has-text("Download")'
-    download_menu_item = '[role="menu"] [role="menuitem"], [data-slot="dropdown-menu-item"], [role="menuitem"]'
+    download_menu_item = '[role="menu"] [role="menuitem"]'
+    download_all_menu_item_text = "Download all specs"
+    selected_tab = "[role='tab'][aria-selected='true']"
     request_changes_trigger_button = 'button:has-text("Request changes"), a:has-text("Request changes"), [data-slot="button"]:has-text("Request changes")'
     continue_to_delivery_button = 'button:has-text("Continue to Delivery"), a:has-text("Continue to Delivery"), [data-slot="button"]:has-text("Continue to Delivery")'
 
@@ -36,6 +39,16 @@ class RunSpecsPage(BasePage):
     # Tab selector & markdown container
     tab_button = "button[role='tab'], div.flex button:has-text('.md')"
     markdown_body = "article.prose, div.prose, div.markdown-body, main article, main div:has(h1)"
+
+    def open(self, project_id: str, run_id: str, file_key: str | None = None) -> "RunSpecsPage":
+        """Navigate directly to a run's specs page (optionally deep-linking a file via ?file=)."""
+        path = f"/app/projects/{project_id}/runs/{run_id}/specs"
+        if file_key:
+            path += f"?file={file_key}"
+        self.navigate_to(path)
+        self.wait_until_loaded()
+        self.wait_for_visible(self.page.locator(self.tab_button).first)
+        return self
 
     def wait_until_loaded(self, timeout_ms: int = 20000) -> None:
         """Wait for /specs URL and main layout to load."""
@@ -214,6 +227,17 @@ class RunSpecsPage(BasePage):
         self.wait_for_loading_settled()
         return self
 
+    def is_tab_selected(self, tab_name: str, timeout_ms: int = 5000) -> bool:
+        """Wait up to timeout_ms for the given spec tab to become the selected (aria-selected) tab."""
+        tab = self.page.locator(self.selected_tab).filter(has_text=tab_name).first
+        return self.is_locator_visible(tab, timeout_ms=timeout_ms)
+
+    def get_selected_tab_name(self) -> str:
+        """Return the label of the currently selected (aria-selected) spec tab."""
+        tab = self.page.locator(self.selected_tab).first
+        self.wait_for_visible(tab, timeout_ms=5000)
+        return tab.inner_text().strip()
+
     def get_document_preview_text(self) -> str:
         """Extract the full rendered markdown text of the currently open specification document."""
         container = self.page.locator(self.markdown_body).first
@@ -238,6 +262,44 @@ class RunSpecsPage(BasePage):
         download = download_info.value
         self.logger.info("Download captured successfully: filename='%s'", download.suggested_filename)
         return download
+
+    def open_download_menu(self) -> "RunSpecsPage":
+        """Open the Download dropdown menu and wait for its items."""
+        self.click_locator(self.page.locator(self.download_trigger_button).first, "Download button")
+        self.wait_for_visible(self.page.locator(self.download_menu_item).first, timeout_ms=5000)
+        return self
+
+    def close_download_menu(self) -> "RunSpecsPage":
+        """Dismiss the Download dropdown menu."""
+        self.page.keyboard.press("Escape")
+        self.wait_for_hidden(self.page.locator(self.download_menu_item).first, timeout_ms=5000)
+        return self
+
+    def get_download_menu_items(self) -> list[dict[str, str]]:
+        """Parse menu items into {'label', 'detail'}; e.g. {'label': 'pm.md', 'detail': 'v2'}.
+
+        Assumes the menu is open (see open_download_menu).
+        """
+        items: list[dict[str, str]] = []
+        for item in self.page.locator(self.download_menu_item).all():
+            lines = [line.strip() for line in item.inner_text().splitlines() if line.strip()]
+            items.append({"label": lines[0] if lines else "", "detail": " ".join(lines[1:])})
+        return items
+
+    def _download_menu_entry(self, menu_text: str, save_dir: Path) -> Path:
+        self.open_download_menu()
+        item = self.page.locator(self.download_menu_item).filter(
+            has=self.page.get_by_text(menu_text, exact=True)
+        ).first
+        return BasePage.trigger_download(self, item, save_dir)
+
+    def download_all_specs(self, save_dir: Path) -> Path:
+        """Download the 'Download all specs' zip archive into save_dir and return its path."""
+        return self._download_menu_entry(self.download_all_menu_item_text, save_dir)
+
+    def download_spec_file(self, file_name: str, save_dir: Path) -> Path:
+        """Download a single spec file (e.g. 'pm.md') from the Download menu into save_dir."""
+        return self._download_menu_entry(file_name, save_dir)
 
     # ------------------------------------------------------------------
     # Stage 4 Delivery Transition
