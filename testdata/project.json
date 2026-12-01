@@ -87,7 +87,9 @@
       "Python"
     ],
     "request_changes": {
-      "sample_feedback": "Please add an endpoint to update the greeting message dynamically in PostgreSQL."
+      "sample_feedback": "Please add an endpoint to update the greeting message dynamically in PostgreSQL.",
+      "expected_change_keywords": ["greeting", "update", "PUT", "PATCH"],
+      "fallback_question_answer": "Yes, go ahead with that."
     }
   },
   "specs_downloads": {

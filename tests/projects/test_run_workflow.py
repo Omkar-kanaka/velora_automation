@@ -18,9 +18,14 @@ from typing import Any
 import pytest
 
 from config.config import UserCredentials
+from core.api.project_service import ProjectService
+from core.factories.driver_factory import BrowserSession
 from pages.projects.new_project_page import NewProjectPage
 from pages.projects.run_questions_page import RunQuestionsPage
 from pages.projects.run_specs_page import RunSpecsPage
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 @pytest.mark.smoke
@@ -37,8 +42,10 @@ def test_complete_hms_run_workflow_lifecycle_e2e(
     project_test_data: dict[str, Any],
     track_and_cleanup_project: Any,
     downloads_dir: Path,
+    project_service: ProjectService,
+    browser_session: BrowserSession,
 ) -> None:
-    """RUN-01 through RUN-11: Full End-to-End Hello World Run Lifecycle without FRD attachment."""
+    """RUN-01 through RUN-11 (incl. RUN-10B): Full End-to-End Hello World Run Lifecycle without FRD attachment."""
     workflow_data = project_test_data.get("hello_world_workflow") or project_test_data["hms_workflow"]
 
     # ------------------------------------------------------------------
@@ -164,6 +171,65 @@ def test_complete_hms_run_workflow_lifecycle_e2e(
     assert not run_specs_page.is_drawer_send_button_disabled()
     run_specs_page.close_request_changes_drawer()
     assert not run_specs_page.is_request_changes_drawer_open()
+
+    # ------------------------------------------------------------------
+    # RUN-10B: Send a change request -> specs regenerate -> versions go up
+    # ------------------------------------------------------------------
+    change_data = workflow_data["request_changes"]
+    run_id = run_specs_page.get_run_id_from_url()
+    versions_before = run_specs_page.get_spec_versions()
+    assert sorted(versions_before) == sorted(expected_tabs)
+
+    run_specs_page.open_request_changes_drawer()
+    updated_count_before = run_specs_page.count_specs_updated_messages()
+    run_specs_page.send_change_request(change_data["sample_feedback"])
+    assert change_data["sample_feedback"] in run_specs_page.get_drawer_text(), "Feedback not shown in the drawer"
+
+    # The agent always confirms first: "... Regenerate the documents now?" [Yes, regenerate] [No]
+    if run_specs_page.wait_for_regenerate_confirmation(timeout_ms=180000):
+        assert not run_specs_page.is_continue_to_delivery_enabled(timeout_ms=1000), (
+            "Continue to Delivery should be disabled while the change request is pending"
+        )
+        run_specs_page.confirm_regenerate()
+    else:
+        # Free-text clarifying question instead of the yes/no check
+        run_specs_page.answer_drawer_question(change_data["fallback_question_answer"])
+        assert run_specs_page.wait_for_regenerate_confirmation(timeout_ms=180000), (
+            f"No regenerate confirmation from the agent. Drawer:\n{run_specs_page.get_drawer_text()[-800:]}"
+        )
+        run_specs_page.confirm_regenerate()
+
+    assert run_specs_page.wait_for_regeneration_started(timeout_ms=60000), "Spec regeneration did not start"
+    assert run_specs_page.is_drawer_textarea_disabled(), "Drawer input should be locked while specs regenerate"
+    assert run_specs_page.is_continue_to_delivery_disabled()
+
+    run_specs_page.wait_for_change_applied(previous_updated_count=updated_count_before, timeout_ms=900000)
+    assert run_specs_page.is_continue_to_delivery_enabled(), "Continue to Delivery should be enabled again"
+    assert not run_specs_page.is_drawer_textarea_disabled(), "Drawer input should accept a new change again"
+    run_specs_page.close_request_changes_drawer()
+
+    versions_after = run_specs_page.get_spec_versions()
+    logger.info("Spec versions before -> after change: %s", {f: f"v{versions_before[f]} -> v{versions_after.get(f)}" for f in versions_before})
+    assert sorted(versions_after) == sorted(expected_tabs), "A spec file disappeared after the change"
+    assert all(versions_after[f] >= versions_before[f] for f in versions_before), "A spec version went down"
+    bumped = sorted(f for f in versions_before if versions_after[f] == versions_before[f] + 1)
+    assert bumped, f"No spec version was incremented: {versions_after}"
+
+    api_versions = {
+        d["file_name"]: d["latest_version"]
+        for d in project_service.list_run_documents(run_id, bearer_token=browser_session.bearer_token)
+    }
+    assert api_versions == versions_after, f"Download menu {versions_after} != API {api_versions}"
+
+    changed_file = "specification.md" if "specification.md" in bumped else bumped[0]
+    after_path = run_specs_page.download_spec_file(changed_file, downloads_dir / "after_change")
+    after_text = after_path.read_text(encoding="utf-8")
+    assert after_text != (downloads_dir / "files" / changed_file).read_text(encoding="utf-8"), (
+        f"{changed_file} is unchanged after regeneration"
+    )
+    keywords = change_data["expected_change_keywords"]
+    if not any(k.lower() in after_text.lower() for k in keywords):
+        logger.warning("None of %s found in regenerated %s (LLM wording varies)", keywords, changed_file)
 
     # ------------------------------------------------------------------
     # RUN-11: Advance to Stage 4 (Delivery)
