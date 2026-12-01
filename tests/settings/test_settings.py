@@ -38,11 +38,20 @@ def test_settings_displays_database_ai_model_and_storage_sections(
         assert not settings_page.is_ai_model_edit_button_visible(timeout_ms=1000), (
             "Edit button must be hidden when the AI model is managed by server config"
         )
+    elif not ai_model_settings.get("configured"):
+        # Not configured: 'Not set' badge and the provider form is shown inline (no Edit control)
+        assert managed_text not in ai_section_text
+        assert settings_page.is_ai_model_not_set(), (
+            f"Backend reports configured=false but card has no 'Not set' badge: '{ai_section_text}'"
+        )
+        assert settings_page.is_ai_model_inline_form_visible(), "Provider form should be open when no model is set"
+        assert not settings_page.is_ai_model_edit_button_visible(timeout_ms=1000)
     else:
         # UI-editable mode: '<provider> · <model>' summary with an Edit control
         assert managed_text not in ai_section_text, (
             f"Backend reports managed_by_config=false but card still shows '{managed_text}'"
         )
+        assert not settings_page.is_ai_model_not_set(timeout_ms=1000)
         assert settings_page.is_ai_model_edit_button_visible(), (
             "Edit button must be visible when the AI model is editable"
         )
@@ -386,9 +395,12 @@ def test_ai_model_edit_form_expands_and_cancel_restores_summary(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
-    editable_ai_model: dict[str, Any],
+    configured_ai_model: dict[str, Any],
 ) -> None:
-    """SET-11: Expanding AI Model Edit form, verifying masked API key, and clicking Cancel preserves saved config."""
+    """SET-11: Expanding AI Model Edit form, verifying masked API key, and clicking Cancel preserves saved config.
+
+    Requires a configured model (skipped in 'Not set' mode, where there is no Edit/Cancel).
+    """
     settings_page.open()
     original_summary = settings_page.get_ai_model_header_summary()
 
@@ -443,6 +455,12 @@ def test_ai_model_test_connection_fails_with_invalid_api_key(
     settings_page.open_ai_model_edit_form()
 
     try:
+        if not settings_page.get_ai_model_value().strip():
+            # 'Not set' mode: Model starts empty and client-side validation ("Model is required.")
+            # would block the request, so pick a provider + model to isolate the invalid-key check.
+            gemini = next(p for p in ai_data["profiles"] if p["name"] == "Gemini")
+            settings_page.select_ai_provider(gemini["provider_option"])
+            settings_page.enter_ai_model(gemini["model"])
         settings_page.enter_ai_api_key(ai_data["invalid_api_key"])
         status_code, payload, feedback_text = settings_page.test_ai_model_connection()
 
@@ -509,9 +527,12 @@ def test_ai_model_cancel_preserves_baseline_config(
     authenticated_user: UserCredentials,
     settings_page: SettingsPage,
     settings_test_data: dict[str, Any],
-    editable_ai_model: dict[str, Any],
+    configured_ai_model: dict[str, Any],
 ) -> None:
-    """SET-15: Modifying AI model form fields and clicking Cancel discards changes and preserves baseline summary."""
+    """SET-15: Modifying AI model form fields and clicking Cancel discards changes and preserves baseline summary.
+
+    Requires a configured model (skipped in 'Not set' mode, where there is no Cancel).
+    """
     settings_page.open()
     baseline_summary = settings_page.get_ai_model_header_summary()
 

@@ -825,7 +825,8 @@ def ai_model_settings(
     """Backend source of truth for the AI model card mode (GET /v1/settings -> 'model').
 
     'managed_by_config': True  -> card is read-only ("Managed by the server config.", no Edit)
-    'managed_by_config': False -> card shows '<provider> · <model>' summary with an Edit button
+    'managed_by_config': False, 'configured': True  -> '<provider> · <model>' summary with an Edit button
+    'managed_by_config': False, 'configured': False -> 'Not set' badge, provider form already open (no Edit/Cancel)
     """
     if not _is_token_fresh(browser_session.bearer_token):
         browser_session.page.wait_for_timeout(1000)
@@ -847,6 +848,17 @@ def editable_ai_model(ai_model_settings: dict[str, Any]) -> dict[str, Any]:
     if ai_model_settings.get("managed_by_config"):
         pytest.skip("AI model is managed by the server config (managed_by_config=true); edit form is not available.")
     return ai_model_settings
+
+
+@pytest.fixture(scope="function")
+def configured_ai_model(editable_ai_model: dict[str, Any]) -> dict[str, Any]:
+    """Skip tests that need a saved AI model (Edit/Cancel restoring a summary) when none is configured."""
+    if not editable_ai_model.get("configured"):
+        pytest.skip(
+            "No AI model is configured yet (card shows 'Not set', no Edit/Cancel); "
+            "configure one in Settings to run this test."
+        )
+    return editable_ai_model
 
 
 # ----------------------------------------------------------------------
