@@ -58,6 +58,13 @@ class ProjectService(AbstractService):
         """Return spec documents of a run: [{doc, file_name, latest_version, versions}, ...]."""
         return self._get_json(f"/v1/runs/{run_id}/documents", bearer_token).get("documents", [])
 
+    def get_run_document(self, run_id: str, doc_key: str, bearer_token: str) -> ApiResponse:
+        """GET one spec document's content (e.g. doc_key='hld'); callers check status_code."""
+        builder = self._builder(endpoint=f"/v1/runs/{run_id}/documents/{doc_key}", method="GET").bearer_token(
+            bearer_token
+        )
+        return self._execute(builder)
+
     def delete_project(self, project_id: str, bearer_token: str) -> ApiResponse:
         builder = (
             self._builder(endpoint=f"{self.PROJECTS_ENDPOINT}/{project_id}", method="DELETE")

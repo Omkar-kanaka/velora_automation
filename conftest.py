@@ -740,6 +740,15 @@ def ready_specs_run(
         documents = project_service.list_run_documents(run_id, bearer_token=token)
         if len(documents) < expected_count:
             continue
+        # Some runs report 'spec_ready' with a full listing but their documents 404 (broken data);
+        # only use a run whose documents actually load.
+        broken = [
+            d["doc"] for d in documents
+            if project_service.get_run_document(run_id, d["doc"], bearer_token=token).status_code != 200
+        ]
+        if broken:
+            logger.warning("Skipping run %s: documents not loadable (%s)", run_id, ", ".join(broken))
+            continue
         project = project_service.get_project(project_id, bearer_token=token)
         run = next((r for r in project_service.list_runs(project_id, bearer_token=token) if r["run_id"] == run_id), {})
         logger.info("Using ready-specs run %s of project '%s' (%s)", run_id, project.get("name"), project_id)
@@ -751,7 +760,11 @@ def ready_specs_run(
             "documents": documents,
         }
 
-    pytest.skip("No run with ready specs found (status 'spec_ready' with a full document set) in this environment.")
+    pytest.skip(
+        "No run with ready, loadable specs found. Runs are 'spec_ready' only if their documents load "
+        "(GET /v1/runs/<id>/documents/<doc> -> 200); documents written to a previous storage location "
+        "return 404 'saved in a storage you no longer use'. Generate a new run (RUN-E2E) or restore the storage path."
+    )
 
 
 @pytest.fixture(scope="session")

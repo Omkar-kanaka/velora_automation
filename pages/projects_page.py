@@ -45,9 +45,15 @@ class ProjectsPage(BasePage):
         self.wait_for_url(re.compile(r".*/app($|\?.*)"))
 
     def get_sidebar_project_count(self) -> int:
-        """Read the integer project count shown on the sidebar 'All projects' badge."""
+        """Read the integer project count shown on the sidebar 'All projects' badge.
+
+        The app hides the badge entirely when the account has no projects, so a missing
+        badge means 0 (checked once the sidebar 'All projects' link is rendered).
+        """
+        self.wait_for_visible(self.page.get_by_role("link", name="All projects").first)
         badge = self.page.locator(self.sidebar_count_badge).first
-        self.wait_for_visible(badge)
+        if not self.is_locator_visible(badge, timeout_ms=3000):
+            return 0
         raw = badge.inner_text().strip()
         return int(raw) if raw.isdigit() else 0
 
