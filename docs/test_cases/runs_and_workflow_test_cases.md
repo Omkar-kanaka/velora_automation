@@ -5,7 +5,7 @@
   - [`tests/projects/test_run_workflow.py`](../../tests/projects/test_run_workflow.py) (`RUN-01` to `RUN-11`, `RUN-E2E`)
   - [`tests/projects/test_specs_download.py`](../../tests/projects/test_specs_download.py) (`SPEC-01` to `SPEC-04`)
 - **Pytest Markers:** `@pytest.mark.projects`, `@pytest.mark.workflow`, `@pytest.mark.smoke`, `@pytest.mark.regression`, `@pytest.mark.ui`
-- **Total Test Cases:** 20
+- **Total Test Cases:** 21
 
 ---
 
@@ -23,6 +23,7 @@
 | `RUN-08` | P0 | Positive / Verification | **Exhaustive 10-File Specification Review** | 1. Sequentially click each of the 10 specification tabs (`specification.md`, `ui_design.md`, `hld.md`, `pm.md`, `infra.md`, `lld.md`, `e2e_testing.md`, `frontend_testing.md`, `backend_testing.md`, `design_patterns.md`) | Each tab activates, displays selected pill state, URL updates with `?file=<tab>`, and preview renders non-empty markdown containing Hospital Management System keywords. | Automated (Smoke) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-09` | P1 | Positive | Specification download flow (after specs generation) | 1. On `/specs`, click **Download ⌄** and inspect the menu<br>2. Click **Download all specs** and open the archive<br>3. Download each of the 10 files individually from the menu | Menu lists **Download all specs** (`<slug>-run-1-specs.zip · 10 files`) + 10 files each labelled `vN`. Zip holds exactly the 10 `.md` files, each non-empty. Each single download is saved as `<file>.md` and is identical to its zip copy. Files are kept under `artifacts/downloads/<test name>/`. | Automated (Regression) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-10` | P1 | Positive | Request changes drawer in ready state | 1. When specs are ready, click **Request changes**<br>2. Enter modification feedback into now-enabled textarea<br>3. Inspect **Send** button<br>4. Click close (**X**) | Drawer displays editable input and enabled **Send** button. Closing the drawer dismisses it without unpersisted mutations. | Automated (Regression) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
+| `RUN-10B` | P1 | Positive / E2E | Send a spec change request: specs regenerate and the version increments | 1. When specs are ready, note each file's version (Download menu + API)<br>2. Click **Request changes**, enter feedback, click **Send**<br>3. Answer the agent's clarifying question if one is asked<br>4. Wait for the specs to be ready again | Feedback appears in the drawer; specs regenerate; at least one file's version goes up by 1 (e.g. `v1 → v2`) in both the Download menu and the API, no version goes down, all 10 files are still listed, **Continue to Delivery** is enabled again, and the re-downloaded file differs from the pre-change copy (`artifacts/downloads/<test>/after_change/`). | Automated (Regression) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 | `RUN-11` | P0 | Positive | Advance to Stage 4 (Delivery) | 1. On `/specs`, click **Continue to Delivery** | Application advances to Step 4: Delivery, and stepper/URL updates to reflect delivery phase. | Automated (Smoke) | `test_complete_hms_run_workflow_lifecycle_e2e` | - |
 
 ---

@@ -1,5 +1,6 @@
 """Page Object for Velora Stage 3: Specs (/specs) Review & Verification."""
 
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,10 @@ class RunSpecsPage(BasePage):
     drawer_textarea = "aside[aria-label='Spec changes'] textarea, textarea[placeholder*='Updating the specs'], textarea[placeholder*='Describe a change']"
     drawer_send_button = "aside[aria-label='Spec changes'] button:has-text('Send')"
     drawer_close_button = "aside[aria-label='Spec changes'] button[aria-label='Close'], aside[aria-label='Spec changes'] button:has(svg.lucide-x)"
+    drawer_regenerate_confirm_button_name = "Yes, regenerate"
+    drawer_question_text = "Regenerate the documents now?"
+    drawer_updating_text = "Updating the specs"
+    drawer_specs_updated_text = "Specs updated"
 
     # Tab selector & markdown container
     tab_button = "button[role='tab'], div.flex button:has-text('.md')"
@@ -183,6 +188,85 @@ class RunSpecsPage(BasePage):
         self.click_locator(send_btn, "Drawer Send button")
         self.wait_for_loading_settled()
         return self
+
+    def send_change_request(self, feedback: str) -> "RunSpecsPage":
+        """Type feedback into the open Spec changes drawer and click Send."""
+        self.enter_request_changes_feedback(feedback)
+        self.submit_request_changes()
+        return self
+
+    def get_drawer_text(self) -> str:
+        """Full visible text of the Spec changes drawer (change history, agent replies, buttons)."""
+        drawer = self.page.locator(self.drawer_container).first
+        self.wait_for_visible(drawer, timeout_ms=5000)
+        return drawer.inner_text()
+
+    def wait_for_regenerate_confirmation(self, timeout_ms: int = 120000) -> bool:
+        """Wait for the agent's 'Regenerate the documents now?' check (with a 'Yes, regenerate' button)."""
+        button = self.page.locator(self.drawer_container).first.get_by_role(
+            "button", name=self.drawer_regenerate_confirm_button_name
+        ).last
+        return self.is_locator_visible(button, timeout_ms=timeout_ms)
+
+    def confirm_regenerate(self) -> "RunSpecsPage":
+        """Click 'Yes, regenerate' on the agent's confirmation question."""
+        button = self.page.locator(self.drawer_container).first.get_by_role(
+            "button", name=self.drawer_regenerate_confirm_button_name
+        ).last
+        self.click_locator(button, "Yes, regenerate button")
+        return self
+
+    def count_specs_updated_messages(self) -> int:
+        """Number of 'Specs updated' completion messages currently in the drawer history."""
+        drawer = self.page.locator(self.drawer_container).first
+        return drawer.get_by_text(self.drawer_specs_updated_text, exact=True).count()
+
+    def wait_for_regeneration_started(self, timeout_ms: int = 60000) -> bool:
+        """Wait for 'Updating the specs…' in the drawer or the 'Writing the specs…' stepper state."""
+        updating = self.page.locator(self.drawer_container).first.get_by_text(self.drawer_updating_text)
+        writing = self.page.locator(self.writing_specs_indicator).first
+        deadline = time.time() + timeout_ms / 1000.0
+        while time.time() < deadline:
+            if (updating.count() and updating.first.is_visible()) or writing.is_visible():
+                return True
+            self.page.wait_for_timeout(500)
+        return False
+
+    def wait_for_change_applied(self, previous_updated_count: int, timeout_ms: int = 900000) -> "RunSpecsPage":
+        """Wait until the drawer posts a new 'Specs updated' message and the specs are ready again."""
+        self.logger.info("Waiting for spec regeneration to finish (timeout=%d ms)...", timeout_ms)
+        start = time.time()
+        while time.time() - start < timeout_ms / 1000.0:
+            if self.count_specs_updated_messages() > previous_updated_count:
+                self.logger.info("Spec change applied after %ds: 'Specs updated' posted.", int(time.time() - start))
+                self.wait_for_specs_ready(timeout_ms=60000)
+                return self
+            self.page.wait_for_timeout(5000)
+        raise PlaywrightTimeoutError(f"'Specs updated' did not appear within {timeout_ms} ms")
+
+    def answer_drawer_question(self, answer: str) -> "RunSpecsPage":
+        """Fallback for a free-text agent question: type the answer in the drawer and Send."""
+        self.enter_request_changes_feedback(answer)
+        self.submit_request_changes()
+        return self
+
+    def get_spec_versions(self) -> dict[str, int]:
+        """Read {file_name: version} from the Download menu (e.g. {'pm.md': 2})."""
+        self.open_download_menu()
+        items = self.get_download_menu_items()
+        self.close_download_menu()
+        versions: dict[str, int] = {}
+        for item in items[1:]:
+            match = re.fullmatch(r"v(\d+)", item["detail"])
+            if match:
+                versions[item["label"]] = int(match.group(1))
+        return versions
+
+    def get_run_id_from_url(self) -> str:
+        match = re.search(r"/runs/([0-9a-f-]{36})", self.page.url)
+        if not match:
+            raise RuntimeError(f"No run id in URL: {self.page.url}")
+        return match.group(1)
 
     def close_request_changes_drawer(self) -> "RunSpecsPage":
         """Close the Spec changes drawer using the close 'X' button or Escape."""
