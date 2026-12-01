@@ -66,4 +66,16 @@ What was checked:
 
 The log shows `ERR_NETWORK_IO_SUSPENDED`, then **8 minutes with no log lines** (10:35:17 → 10:43:24), and the failure screenshot is blank. Windows suspended the network while the PC slept. This is not a test or app defect. Before long LLM runs, turn off sleep (`powercfg /change standby-timeout-ac 0`) or keep the session active. The previous RUN-E2E run on 2026-11-30 passed.
 
+---
+
+## Second run (14:14), branch `fix/list01-e2e-download-failures`
+
+| # | Test (ID) | Where it failed | Root cause | Category | Fix |
+|---|---|---|---|---|---|
+| 12 | LIST-01 `test_projects_empty_state_and_start_cta_for_new_account` | `get_sidebar_project_count()`: `[data-slot="sidebar-menu-badge"]` never visible (10 s timeout) | The app **hides** the "All projects" count badge when an account has 0 projects. | Test gap | `ProjectsPage.get_sidebar_project_count()` returns 0 when the badge is absent (after the link renders). **Passes.** |
+| 13 | RUN-E2E `test_complete_hms_run_workflow_lifecycle_e2e` | `submit_answer()`: no "Submit answer" after clicking the "Keep it" chip | "Keep it" submits on click. The agent then showed "Reading your answer…" for more than 10 s, so the helper fell back to clicking Submit. | Test gap | The helper treats "Reading your answer…" as already submitted; the loop waits up to 90 s (was 35 s) for the next question. |
+| 14–19 | SPEC-02, SPEC-03 ×3 (and SPEC-01, SPEC-04 at risk) | `expect_download` timeout; console `404`; specs page stuck on a loading skeleton | Every spec-ready run's documents return **404 "This document was saved in a storage you no longer use."** Storage moved to the default `C:\QA\Accelerators\Accelerators\backend\data` (previously `C:\QA\Notes`), so earlier specs are unreadable. | Environment (+ UX defect) | The `ready_specs_run` fixture now uses a run only if its documents return 200; otherwise SPEC-* **skip** with the reason. To run them: generate a new run (RUN-E2E), or restore the old storage path. |
+
+**App / UX defect to report.** When documents are unreadable, the specs page shows an endless loading skeleton and the **Download** menu does nothing. Neither shows the backend's "saved in a storage you no longer use" message. Also, the run still reports `spec_ready`.
+
 **Also note:** the AI model is currently **Not set**. RUN-E2E and the other LLM-driven tests need a working model, so configure one in Settings before running them.
