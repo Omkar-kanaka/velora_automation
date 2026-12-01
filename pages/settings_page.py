@@ -22,6 +22,7 @@ class SettingsPage(BasePage):
 
     database_section = 'main section:has(h2:has-text("Database"))'
     ai_model_section = 'main section:has(h2:has-text("AI model"))'
+    ai_model_not_set_badge_text = "Not set"
     storage_section = 'main section:has(h2:has-text("Storage"))'
 
     db_kind_combobox = "#settings-database-kind"
@@ -301,8 +302,22 @@ class SettingsPage(BasePage):
         edit_btn = self._ai_section().get_by_role("button", name=self.edit_button_name)
         return self.is_locator_visible(edit_btn, timeout_ms=timeout_ms)
 
+    def is_ai_model_not_set(self, timeout_ms: int = 2000) -> bool:
+        """True when the AI model card shows the 'Not set' badge (no model configured yet)."""
+        badge = self._ai_section().get_by_text(self.ai_model_not_set_badge_text, exact=True)
+        return self.is_locator_visible(badge, timeout_ms=timeout_ms)
+
+    def is_ai_model_inline_form_visible(self, timeout_ms: int = 2000) -> bool:
+        """True when the provider form is rendered (always open in 'Not set' mode, no Edit/Cancel)."""
+        test_btn = self._ai_section().get_by_role("button", name=self.test_connection_button_name)
+        return self.is_locator_visible(test_btn, timeout_ms=timeout_ms)
+
     def open_ai_model_edit_form(self) -> "SettingsPage":
+        """Open the AI model form. In 'Not set' mode the form is already open, so nothing is clicked."""
         section = self._ai_section()
+        if self.is_ai_model_not_set(timeout_ms=1500):
+            self.wait_for_visible(section.get_by_role("button", name=self.test_connection_button_name))
+            return self
         edit_btn = section.get_by_role("button", name=self.edit_button_name)
         self.click_locator(edit_btn, "AI model Edit button")
         cancel_btn = section.get_by_role("button", name=self.cancel_button_name)
