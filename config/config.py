@@ -67,6 +67,7 @@ class BaseConfig:
         self.base_url: str = os.getenv("BASE_URL", self.DEFAULT_BASE_URL).rstrip("/")
         self.api_base_url: str = os.getenv("API_BASE_URL", self.DEFAULT_API_BASE_URL).rstrip("/")
         self.backend_api_url: str = os.getenv("BACKEND_API_URL", self.DEFAULT_BACKEND_API_URL).rstrip("/")
+        self.auth_provider: str = os.getenv("AUTH_PROVIDER", "single").strip().lower()
         self.platform: str = os.getenv("PLATFORM", "web").strip().lower()
         self.browser: str = os.getenv("BROWSER", "chromium").strip().lower()
         self.browser_channel: str | None = (os.getenv("BROWSER_CHANNEL") or "").strip().lower() or None

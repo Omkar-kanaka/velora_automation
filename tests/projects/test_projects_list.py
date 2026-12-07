@@ -17,6 +17,7 @@ from pages.projects_page import ProjectsPage
 @pytest.mark.projects_list
 @pytest.mark.ui
 @pytest.mark.tc("LIST-01")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize("users", ["new_signup_user"], indirect=True)
 def test_projects_empty_state_and_start_cta_for_new_account(
     sign_up_page: SignUpPage,

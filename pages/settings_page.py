@@ -12,6 +12,7 @@ class SettingsPage(BasePage):
     DB_TEST_ENDPOINT_SUBSTRING: str = "/v1/settings/database/test"
     DB_SAVE_ENDPOINT_SUBSTRING: str = "/v1/settings/database"
     STORAGE_TEST_ENDPOINT_SUBSTRING: str = "/v1/settings/storage/test"
+    STORAGE_SAVE_ENDPOINT_SUBSTRING: str = "/v1/settings/storage"
 
     # Class-level snake_case locators (Rule 7)
     page_heading = "h1"
@@ -33,7 +34,8 @@ class SettingsPage(BasePage):
     db_username_input = "#settings-database-username"
     db_password_input = "#settings-database-password"
     db_header_summary = "header span.truncate"
-    storage_path_input = "#settings-storage-path"
+    storage_provider_combobox = "#settings-storage-provider"
+    storage_field_id_prefix = "settings-storage-"
 
     edit_button_name = "Edit"
     cancel_button_name = "Cancel"
@@ -89,7 +91,16 @@ class SettingsPage(BasePage):
     # ------------------------------------------------------------------
     # Database Inline Form Actions (SET-02, SET-03, SET-04)
     # ------------------------------------------------------------------
+    def is_database_not_set(self, timeout_ms: int = 2000) -> bool:
+        """True when the Database card shows 'Not set' (fresh install: form open, no Edit/Cancel)."""
+        badge = self.page.locator(self.database_section).first.get_by_text("Not set", exact=True)
+        return self.is_locator_visible(badge, timeout_ms=timeout_ms)
+
     def open_database_edit_form(self) -> "SettingsPage":
+        """Open the Database form. In 'Not set' mode the form is already open, so nothing is clicked."""
+        if self.is_database_not_set(timeout_ms=1500):
+            self.wait_for_visible(self.page.locator(self.db_port_input))
+            return self
         section = self.page.locator(self.database_section).first
         edit_btn = section.get_by_role("button", name=self.edit_button_name)
         self.click_locator(edit_btn, "Database Edit button")
@@ -210,30 +221,95 @@ class SettingsPage(BasePage):
 
 
     # ------------------------------------------------------------------
-    # Storage Inline Form Actions (SET-05, SET-06, SET-07)
+    # Storage Inline Form Actions (SET-05 .. SET-07b)
+    # Type dropdown + per-type fields: #settings-storage-<field>
     # ------------------------------------------------------------------
+    def _storage_section(self):
+        return self.page.locator(self.storage_section).first
+
+    def storage_field_locator(self, field: str):
+        return self.page.locator(f"#{self.storage_field_id_prefix}{field}")
+
     def open_storage_edit_form(self) -> "SettingsPage":
-        section = self.page.locator(self.storage_section).first
-        edit_btn = section.get_by_role("button", name=self.edit_button_name)
+        edit_btn = self._storage_section().get_by_role("button", name=self.edit_button_name)
         self.click_locator(edit_btn, "Storage Edit button")
-        self.wait_for_visible(self.page.locator(self.storage_path_input))
+        self.wait_for_visible(self.page.locator(self.storage_provider_combobox))
         return self
 
     def is_storage_edit_form_open(self, timeout_ms: int = 1500) -> bool:
-        return self.is_locator_visible(self.page.locator(self.storage_path_input), timeout_ms=timeout_ms)
+        return self.is_locator_visible(self.page.locator(self.storage_provider_combobox), timeout_ms=timeout_ms)
 
-    def enter_storage_path(self, path: str) -> "SettingsPage":
-        input_loc = self.page.locator(self.storage_path_input)
-        self.fill_locator(input_loc, path, "Storage Path input")
-        input_loc.press("Tab")
+    def get_selected_storage_type(self) -> str:
+        return self.page.locator(self.storage_provider_combobox).inner_text().strip()
+
+    def get_storage_type_options(self) -> list[str]:
+        """Open the Type dropdown, read every option label, close it again."""
+        self.click_locator(self.page.locator(self.storage_provider_combobox), "Storage Type combobox")
+        options = self.page.get_by_role("option")
+        self.wait_for_visible(options.first)
+        labels = [opt.inner_text().strip() for opt in options.all()]
+        self.page.keyboard.press("Escape")
+        self.wait_for_hidden(options.first)
+        return labels
+
+    def select_storage_type(self, type_label: str) -> "SettingsPage":
+        if self.get_selected_storage_type() == type_label:
+            return self
+        self.click_locator(self.page.locator(self.storage_provider_combobox), f"Storage Type combobox ({type_label})")
+        option = self.page.get_by_role("option", name=type_label, exact=True)
+        self.click_locator(option, f"Storage Type option '{type_label}'")
+        self.wait_for_hidden(option)
         return self
 
+    def get_visible_storage_field_ids(self) -> list[str]:
+        """Field keys (e.g. 'url', 'region') of the inputs shown for the selected type, in page order."""
+        ids = self._storage_section().locator(f'input[id^="{self.storage_field_id_prefix}"], '
+                                              f'textarea[id^="{self.storage_field_id_prefix}"]')
+        return [(el.get_attribute("id") or "").removeprefix(self.storage_field_id_prefix) for el in ids.all()]
+
+    def is_storage_secret_masked(self, field: str) -> bool:
+        return (self.storage_field_locator(field).get_attribute("type") or "").lower() == "password"
+
+    def fill_storage_form(self, type_label: str, values: dict[str, str]) -> "SettingsPage":
+        """Select the storage type and fill its fields ({'url': 's3://…', 'region': …})."""
+        self.select_storage_type(type_label)
+        for field, value in values.items():
+            self.fill_locator(self.storage_field_locator(field), value, f"Storage {field} input")
+        return self
+
+    def get_storage_header_summary(self) -> str:
+        """Header line next to 'Storage', e.g. 'Default: local folder'."""
+        header = self._storage_section().locator("header").first
+        self.wait_for_visible(header)
+        lines = [ln.strip() for ln in header.inner_text().splitlines() if ln.strip()]
+        return next((ln for ln in lines if ln not in (self.storage_section_text, self.edit_button_name)), "")
+
+    def is_storage_field_invalid(self, field: str) -> bool:
+        return self.storage_field_locator(field).get_attribute("aria-invalid") == "true"
+
+    def has_storage_validation_text(self, text: str, timeout_ms: int = 3000) -> bool:
+        return self.is_locator_visible(self._storage_section().get_by_text(text, exact=True), timeout_ms=timeout_ms)
+
+    def save_storage_config(self) -> tuple[int, dict[str, Any]]:
+        """Click Save in the Storage section (used only by the primary-baseline bootstrap)."""
+        save_btn = self._storage_section().get_by_role("button", name=self.save_button_name)
+        with self.page.expect_response(
+            lambda resp: self.STORAGE_SAVE_ENDPOINT_SUBSTRING in resp.url
+            and self.STORAGE_TEST_ENDPOINT_SUBSTRING not in resp.url
+            and resp.request.method in ("POST", "PUT", "PATCH"),
+            timeout=self.navigation_timeout_ms,
+        ) as resp_info:
+            self.click_locator(save_btn, "Storage Save button")
+        response = resp_info.value
+        payload: dict[str, Any] = response.json() if response.ok else {}
+        self.wait_for_hidden(self.page.locator(self.storage_provider_combobox))
+        return response.status, payload
+
     def cancel_storage_edit_form(self) -> None:
-        section = self.page.locator(self.storage_section).first
-        cancel_btn = section.get_by_role("button", name=self.cancel_button_name)
+        cancel_btn = self._storage_section().get_by_role("button", name=self.cancel_button_name)
         if self.is_locator_visible(cancel_btn, timeout_ms=1000):
             self.click_locator(cancel_btn, "Storage Cancel button")
-            self.wait_for_hidden(self.page.locator(self.storage_path_input))
+            self.wait_for_hidden(self.page.locator(self.storage_provider_combobox))
 
     def click_storage_test_connection_button(self) -> "SettingsPage":
         section = self.page.locator(self.storage_section).first
@@ -249,18 +325,6 @@ class SettingsPage(BasePage):
         locator = self.get_storage_feedback_locator()
         self.wait_for_visible(locator)
         return locator.inner_text().strip()
-
-    def get_storage_field_error_text(self) -> str:
-        section = self.page.locator(self.storage_section).first
-        error_loc = section.locator(".text-destructive, [role='alert'], p").filter(
-            has_text="absolute"
-        ).first
-        if self.is_locator_visible(error_loc, timeout_ms=3000):
-            return error_loc.inner_text().strip()
-        fallback = section.locator(".text-destructive").first
-        if self.is_locator_visible(fallback, timeout_ms=1000):
-            return fallback.inner_text().strip()
-        return ""
 
     def test_storage_connection(self) -> tuple[int, dict[str, Any], str]:
         """Trigger Storage Test connection, capture API status/payload and inline UI feedback."""

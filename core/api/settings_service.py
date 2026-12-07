@@ -25,3 +25,11 @@ class SettingsService(AbstractService):
     def get_ai_model_settings(self, bearer_token: str) -> dict[str, Any]:
         """Return the 'model' block (managed_by_config, configured, provider, model, ...)."""
         return self.get_settings(bearer_token).get("model", {})
+
+    def get_database_settings(self, bearer_token: str) -> dict[str, Any]:
+        """Return the 'database' block (kind, host, port, database, username, managed_by_config)."""
+        return self.get_settings(bearer_token).get("database", {})
+
+    def get_storage_settings(self, bearer_token: str) -> dict[str, Any]:
+        """Return the 'storage' block (type, is_default, managed_by_config, ...)."""
+        return self.get_settings(bearer_token).get("storage", {})
