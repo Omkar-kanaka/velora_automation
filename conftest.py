@@ -1,10 +1,13 @@
 """Root pytest configuration: event loop policy, factories, fixtures, and failure artifacts."""
 
 import asyncio
+import base64
 import json
 import os
 import re
+import shutil
 import sys
+import time
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,7 @@ from core.api.api_client_interface import IApiClient
 from core.api.health_service import HealthService
 from core.api.playwright_api_client import PlaywrightApiClient
 from core.api.project_service import ProjectService
+from core.api.settings_service import SettingsService
 from core.api.token_provider import TokenProvider
 from core.factories.driver_factory import BrowserSession, DriverFactory
 from core.factories.login_factory import LoginFactory
@@ -41,6 +45,7 @@ from utils.paths import (
     AUTH_IDB_FILE,
     AUTH_STATE_FILE,
     AUTH_TOKEN_FILE,
+    DOWNLOADS_DIR,
     PROJECT_DATA_FILE,
     SETTINGS_DATA_FILE,
     ensure_artifact_directories,
@@ -180,6 +185,19 @@ def project_service(
 
 
 @pytest.fixture(scope="session")
+def settings_service(
+    backend_api_client: IApiClient,
+    app_config: BaseConfig,
+    token_provider: TokenProvider,
+) -> SettingsService:
+    return SettingsService(
+        api_client=backend_api_client,
+        base_url=app_config.backend_api_url,
+        token_provider=token_provider,
+    )
+
+
+@pytest.fixture(scope="session")
 def token_provider(api_client: IApiClient) -> Generator[TokenProvider, None, None]:
     provider = TokenProvider(api_client=api_client)
     yield provider
@@ -230,6 +248,24 @@ def _is_valid_state_file(path: Path) -> bool:
     try:
         json.loads(path.read_text(encoding="utf-8"))
         return True
+    except Exception:
+        return False
+
+
+def _is_token_fresh(token: str | None, min_ttl_seconds: int = 120) -> bool:
+    """Return True if a JWT bearer token is valid and has at least min_ttl_seconds remaining."""
+    if not token:
+        return False
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    try:
+        payload_b64 = parts[1] + "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))
+        exp = payload.get("exp")
+        if not isinstance(exp, (int, float)):
+            return False
+        return float(exp) > (time.time() + min_ttl_seconds)
     except Exception:
         return False
 
@@ -307,11 +343,13 @@ def session_auth_state(
         except Exception:
             cached_idb = []
 
-    if cached_idb and _is_valid_state_file(AUTH_STATE_FILE):
+    if _is_valid_state_file(AUTH_STATE_FILE):
         if AUTH_TOKEN_FILE.is_file():
             cached_token = AUTH_TOKEN_FILE.read_text(encoding="utf-8").strip() or None
-        logger.info("Reusing existing session auth state (%d IDB items) from %s", len(cached_idb), AUTH_DIR)
-        return AUTH_STATE_FILE, cached_idb, cached_token
+        if _is_token_fresh(cached_token):
+            logger.info("Reusing existing session auth state from %s", AUTH_DIR)
+            return AUTH_STATE_FILE, cached_idb, cached_token
+        logger.info("Cached bearer token is missing or expired; regenerating fresh session auth state")
 
     user = app_config.get_user("valid_user")
     logger.info("Generating session auth state for user=%s", user.email)
@@ -409,7 +447,28 @@ def browser_session(
             console_messages=session.console_logs,
         )
 
+    if use_session_auth:
+        _persist_latest_session_state(session)
     session.close()
+
+
+def _persist_latest_session_state(session: BrowserSession) -> None:
+    """Hand the newest login on to the next test.
+
+    The backend rotates refresh tokens and revokes a session when an already-used refresh token
+    is replayed (auth.refresh_reused). Every test restores AUTH_STATE_FILE, so the file must always
+    hold the refresh token the last browser actually received; otherwise the next test (or a long
+    test once its access token expires) replays a used token and gets logged out mid-run.
+    """
+    try:
+        if "/sign-in" in session.page.url:
+            return
+        AUTH_DIR.mkdir(parents=True, exist_ok=True)
+        session.context.storage_state(path=str(AUTH_STATE_FILE))
+        if session.bearer_token:
+            AUTH_TOKEN_FILE.write_text(session.bearer_token, encoding="utf-8")
+    except Exception as exc:
+        logger.warning("Could not save the latest session auth state: %s", exc)
 
 
 # ----------------------------------------------------------------------
@@ -641,6 +700,94 @@ def track_and_cleanup_project(
                 logger.warning("Failed to clean up project id=%s: %s", project_id, exc)
 
 
+@pytest.fixture(scope="function")
+def downloads_dir(request: pytest.FixtureRequest) -> Path:
+    """Per-test folder for browser downloads: artifacts/downloads/<test name>/ (emptied at test start, kept after)."""
+    target = DOWNLOADS_DIR / re.sub(r"[^\w.-]+", "_", request.node.name)
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True, exist_ok=True)
+    logger.info("Downloads for this test are saved to: %s", target)
+    return target
+
+
+@pytest.fixture(scope="function")
+def fetch_project(
+    browser_session: BrowserSession,
+    project_service: ProjectService,
+):
+    """Factory returning the backend's current view of a project (GET /v1/projects/<id>)."""
+
+    def _fetch(project_id: str) -> dict[str, Any]:
+        token = browser_session.bearer_token
+        if not token:
+            raise RuntimeError("No authenticated Bearer token was captured for backend API calls.")
+        return project_service.get_project(project_id, bearer_token=token)
+
+    return _fetch
+
+
+@pytest.fixture(scope="function")
+def ready_specs_run(
+    authenticated_user: UserCredentials,
+    browser_session: BrowserSession,
+    project_service: ProjectService,
+    project_test_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Locate an existing run whose specs are ready for review (read-only; nothing is created).
+
+    Uses ``specs_downloads.project_id/run_id`` from testdata/project.json when set, otherwise
+    discovers the first project whose latest run is ``spec_ready`` with a full document set.
+    Skips the test when no such run exists in the environment.
+    """
+    if not browser_session.bearer_token:
+        browser_session.page.wait_for_timeout(1000)
+    token = browser_session.bearer_token
+    if not token:
+        raise RuntimeError("No authenticated Bearer token was captured for backend API calls.")
+
+    expected_count = len(project_test_data["hello_world_workflow"]["expected_specs_tabs"])
+    pinned = project_test_data.get("specs_downloads", {})
+    candidates: list[tuple[str, str]] = []
+    if pinned.get("project_id") and pinned.get("run_id"):
+        candidates.append((pinned["project_id"], pinned["run_id"]))
+    else:
+        listing = project_service.list_projects(bearer_token=token).json_body or {}
+        for project in listing.get("projects", []):
+            latest = project.get("latest_run") or {}
+            if latest.get("status") == "spec_ready" and latest.get("run_id"):
+                candidates.append((project["id"], latest["run_id"]))
+
+    for project_id, run_id in candidates:
+        documents = project_service.list_run_documents(run_id, bearer_token=token)
+        if len(documents) < expected_count:
+            continue
+        # Some runs report 'spec_ready' with a full listing but their documents 404 (broken data);
+        # only use a run whose documents actually load.
+        broken = [
+            d["doc"] for d in documents
+            if project_service.get_run_document(run_id, d["doc"], bearer_token=token).status_code != 200
+        ]
+        if broken:
+            logger.warning("Skipping run %s: documents not loadable (%s)", run_id, ", ".join(broken))
+            continue
+        project = project_service.get_project(project_id, bearer_token=token)
+        run = next((r for r in project_service.list_runs(project_id, bearer_token=token) if r["run_id"] == run_id), {})
+        logger.info("Using ready-specs run %s of project '%s' (%s)", run_id, project.get("name"), project_id)
+        return {
+            "project_id": project_id,
+            "project_name": project.get("name", ""),
+            "run_id": run_id,
+            "run_number": run.get("run_number", 1),
+            "documents": documents,
+        }
+
+    pytest.skip(
+        "No run with ready, loadable specs found. Runs are 'spec_ready' only if their documents load "
+        "(GET /v1/runs/<id>/documents/<doc> -> 200); documents written to a previous storage location "
+        "return 404 'saved in a storage you no longer use'. Generate a new run (RUN-E2E) or restore the storage path."
+    )
+
+
 @pytest.fixture(scope="session")
 def project_test_data() -> dict[str, Any]:
     """Load New Project test data from testdata/project.json using pathlib.Path."""
@@ -669,27 +816,97 @@ def authenticated_user(
         target_url = f"{app_config.base_url}/app"
         browser_session.page.goto(target_url, wait_until="domcontentloaded")
 
+        # Wait for either authenticated workspace or redirect to /sign-in after async /v1/auth/refresh
+        auth_settlement = browser_session.page.locator(
+            'h1:has-text("What are you building?"), #email'
+        ).first
         try:
-            browser_session.page.wait_for_url(
-                re.compile(r".*/app($|/.*)"),
-                timeout=app_config.navigation_timeout_ms,
-            )
-            logger.info("Session restored successfully for %s at %s", users.email, browser_session.page.url)
+            auth_settlement.wait_for(state="visible", timeout=app_config.navigation_timeout_ms)
         except Exception:
-            current_url = browser_session.page.url
-            if "/sign-in" in current_url:
-                logger.warning("Session auth state invalidated; falling back to interactive UI login")
-                login_page.login_and_wait_for_app(users.email, users.password)
-                try:
-                    AUTH_DIR.mkdir(parents=True, exist_ok=True)
-                    browser_session.context.storage_state(path=str(AUTH_STATE_FILE))
-                except Exception as exc:
-                    logger.warning("Failed to refresh session auth state file: %s", exc)
+            pass
+
+        current_url = browser_session.page.url
+        if "/sign-in" in current_url or browser_session.page.locator("#email").is_visible():
+            logger.warning("Session auth state invalidated (redirected to /sign-in); falling back to interactive UI login")
+            login_page.login_and_wait_for_app(users.email, users.password)
+            browser_session.page.wait_for_timeout(500)
+            try:
+                AUTH_DIR.mkdir(parents=True, exist_ok=True)
+                browser_session.context.storage_state(path=str(AUTH_STATE_FILE))
+                if browser_session.bearer_token:
+                    AUTH_TOKEN_FILE.write_text(browser_session.bearer_token, encoding="utf-8")
+            except Exception as exc:
+                logger.warning("Failed to refresh session auth state file: %s", exc)
+        else:
+            if not _is_token_fresh(browser_session.bearer_token):
+                browser_session.page.wait_for_timeout(1000)
+                if not _is_token_fresh(browser_session.bearer_token):
+                    idb_items: list[dict[str, Any]] = browser_session.page.evaluate(_DUMP_IDB_SCRIPT)
+                    for item in idb_items:
+                        val = item.get("value", {})
+                        if isinstance(val, dict) and "stsTokenManager" in val:
+                            refreshed = val["stsTokenManager"].get("accessToken")
+                            if _is_token_fresh(refreshed):
+                                browser_session.bearer_token = refreshed
+                                break
+            logger.info("Session restored successfully for %s at %s", users.email, browser_session.page.url)
     else:
         login_page.open()
         login_page.login_and_wait_for_app(users.email, users.password)
 
     return users
+
+
+@pytest.fixture(scope="function")
+def require_multi_user_auth(app_config: BaseConfig) -> None:
+    """Skip self-service sign-up and password-reset tests when AUTH_PROVIDER=single."""
+    if app_config.auth_provider == "single":
+        pytest.skip("Self-service sign-up and password reset are disabled when AUTH_PROVIDER=single.")
+
+
+@pytest.fixture(scope="function")
+def ai_model_settings(
+    authenticated_user: UserCredentials,
+    browser_session: BrowserSession,
+    settings_service: SettingsService,
+) -> dict[str, Any]:
+    """Backend source of truth for the AI model card mode (GET /v1/settings -> 'model').
+
+    'managed_by_config': True  -> card is read-only ("Managed by the server config.", no Edit)
+    'managed_by_config': False, 'configured': True  -> '<provider> · <model>' summary with an Edit button
+    'managed_by_config': False, 'configured': False -> 'Not set' badge, provider form already open (no Edit/Cancel)
+    """
+    if not _is_token_fresh(browser_session.bearer_token):
+        browser_session.page.wait_for_timeout(1000)
+    if not browser_session.bearer_token:
+        raise RuntimeError("No authenticated Bearer token was captured for backend API calls.")
+    model_settings = settings_service.get_ai_model_settings(browser_session.bearer_token)
+    logger.info(
+        "AI model settings: managed_by_config=%s configured=%s provider=%s",
+        model_settings.get("managed_by_config"),
+        model_settings.get("configured"),
+        model_settings.get("provider"),
+    )
+    return model_settings
+
+
+@pytest.fixture(scope="function")
+def editable_ai_model(ai_model_settings: dict[str, Any]) -> dict[str, Any]:
+    """Skip AI model edit-form tests when the backend manages the model via server config."""
+    if ai_model_settings.get("managed_by_config"):
+        pytest.skip("AI model is managed by the server config (managed_by_config=true); edit form is not available.")
+    return ai_model_settings
+
+
+@pytest.fixture(scope="function")
+def configured_ai_model(editable_ai_model: dict[str, Any]) -> dict[str, Any]:
+    """Skip tests that need a saved AI model (Edit/Cancel restoring a summary) when none is configured."""
+    if not editable_ai_model.get("configured"):
+        pytest.skip(
+            "No AI model is configured yet (card shows 'Not set', no Edit/Cancel); "
+            "configure one in Settings to run this test."
+        )
+    return editable_ai_model
 
 
 # ----------------------------------------------------------------------

@@ -36,6 +36,10 @@ Robust end-to-end test automation framework for **Velora · AI Intelligence**, d
    User credentials and personas are stored in [`testdata/user.json`](testdata/user.json), organized by environment (`local_qa`, `qa`, `staging`, `prod`).
    Environment URLs and execution settings live in [`config/config.py`](config/config.py) and can be overridden via OS environment variables (`TEST_ENV`, `BASE_URL`, `BROWSER`, `HEADLESS`) or CLI flags.
 
+4. **Settings first and the primary baseline**
+
+   [`tests/conftest.py`](tests/conftest.py) always runs `tests/settings/` first. Before the first settings, projects or workflow test, it saves the **primary baseline** through the UI: Database = PostgreSQL, AI model = Gemini (skipped if the server manages it; needs `GEMINI_API_KEY`), Storage = Local folder. All other providers are checked with **Test connection** only. The storage emulator tests need Floci (`localhost:4566`) and Azurite (`localhost:10000`) running; set `AZURITE_ACCOUNT_KEY` (and optionally `FLOCI_*`) in `.env`, as listed in `.env.example`. Set `VELORA_SKIP_ENV_BOOTSTRAP=1` to skip the baseline when debugging.
+
 ---
 
 ## 3. Running Tests

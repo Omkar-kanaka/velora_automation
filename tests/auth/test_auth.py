@@ -33,12 +33,14 @@ def test_sign_in_with_valid_credentials_redirects_to_app(
 @pytest.mark.tc("AUTH-02")
 @pytest.mark.parametrize("users", ["valid_user"], indirect=True)
 def test_sign_out_clears_session_and_redirects_to_sign_in(
-    authenticated_user: UserCredentials,
+    users: UserCredentials,
     sidebar: SidebarComponent,
     login_page: WebLoginPage,
 ) -> None:
     """AUTH-02: Authenticated user signs out via sidebar menu and returns to /sign-in."""
-    sidebar.click_sign_out(email=authenticated_user.email)
+    login_page.open()
+    login_page.login_and_wait_for_app(users.email, users.password)
+    sidebar.click_sign_out(email=users.email)
 
     assert "/sign-in" in login_page.get_current_url()
     assert login_page.is_sign_in_page_visible()
@@ -153,6 +155,7 @@ def test_password_visibility_toggle_switches_input_type(
 @pytest.mark.regression
 @pytest.mark.auth
 @pytest.mark.tc("AUTH-08")
+@pytest.mark.usefixtures("require_multi_user_auth")
 def test_navigation_links_between_auth_screens(
     login_page: WebLoginPage,
     sign_up_page: SignUpPage,
@@ -183,6 +186,7 @@ def test_navigation_links_between_auth_screens(
 @pytest.mark.regression
 @pytest.mark.auth
 @pytest.mark.tc("AUTH-09")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize("users", ["new_signup_user"], indirect=True)
 def test_sign_up_with_valid_new_account_succeeds(
     sign_up_page: SignUpPage,
@@ -200,6 +204,7 @@ def test_sign_up_with_valid_new_account_succeeds(
 @pytest.mark.regression
 @pytest.mark.auth
 @pytest.mark.tc("AUTH-10")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize("users", ["duplicate_signup_user"], indirect=True)
 def test_sign_up_with_existing_email_displays_error(
     sign_up_page: SignUpPage,
@@ -218,6 +223,7 @@ def test_sign_up_with_existing_email_displays_error(
 @pytest.mark.auth
 @pytest.mark.ui
 @pytest.mark.tc("AUTH-11")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize("users", ["new_signup_user"], indirect=True)
 def test_sign_up_password_rules_and_mismatch_validation(
     sign_up_page: SignUpPage,
@@ -249,6 +255,7 @@ def test_sign_up_password_rules_and_mismatch_validation(
 @pytest.mark.auth
 @pytest.mark.tc("AUTH-12")
 @pytest.mark.bug("VEL-025")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize("users", ["valid_user"], indirect=True)
 def test_forgot_password_submission_shows_confirmation_step(
     forgot_password_page: ForgotPasswordPage,
@@ -271,6 +278,7 @@ def test_forgot_password_submission_shows_confirmation_step(
 @pytest.mark.auth
 @pytest.mark.tc("AUTH-14")
 @pytest.mark.bug("VEL-026")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize(
     ("invalid_email", "expected_error"),
     [
@@ -297,6 +305,7 @@ def test_forgot_password_blocks_empty_and_malformed_email(
 @pytest.mark.security
 @pytest.mark.tc("AUTH-15")
 @pytest.mark.bug("VEL-026")
+@pytest.mark.usefixtures("require_multi_user_auth")
 @pytest.mark.parametrize("users", ["unregistered_user"], indirect=True)
 def test_forgot_password_unregistered_email_prevents_user_enumeration(
     forgot_password_page: ForgotPasswordPage,

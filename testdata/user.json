@@ -1,12 +1,12 @@
 {
   "local_qa": {
     "valid_user": {
-      "email": "test@ok.com",
-      "password": "Velora@123",
+      "email": "admin03@example.com",
+      "password": "root",
       "org": "default"
     },
     "invalid_password_user": {
-      "email": "test@ok.com",
+      "email": "admin02@example.com",
       "password": "WrongPassword!999",
       "org": "default"
     },

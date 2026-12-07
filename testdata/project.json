@@ -19,7 +19,7 @@
     "private_repository": {
       "valid_url": "https://github.com/omkar391/private-crm-testing.git",
       "valid_branch": "main",
-      "valid_token": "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",
+      "valid_token_env": "GITHUB_PRIVATE_REPO_TOKEN",
       "invalid_token": "invalid_access_token_xyz999",
       "expected_chip_text": "private-crm-testing"
     }
@@ -87,8 +87,15 @@
       "Python"
     ],
     "request_changes": {
-      "sample_feedback": "Please add an endpoint to update the greeting message dynamically in PostgreSQL."
+      "sample_feedback": "Please add an endpoint to update the greeting message dynamically in PostgreSQL.",
+      "expected_change_keywords": ["greeting", "update", "PUT", "PATCH"],
+      "fallback_question_answer": "Yes, go ahead with that."
     }
+  },
+  "specs_downloads": {
+    "_comment": "Optional: pin SPEC-* tests to a run with ready specs. Leave null to auto-discover a 'spec_ready' run via the API.",
+    "project_id": null,
+    "run_id": null
   },
   "new_run": {
     "sample_iteration_prompt": "Add user authentication and rate limiting to the existing endpoints.",
