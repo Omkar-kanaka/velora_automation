@@ -56,14 +56,68 @@
       "expected_feedback": "Connection works."
     }
   ],
+  "primary_baseline": {
+    "_comment": "The only settings the suite ever SAVES (bootstrap, before any page test). Everything else uses Test connection only.",
+    "database": "PostgreSQL",
+    "ai_model": "Gemini",
+    "storage": "Local folder"
+  },
   "storage": {
-    "temp_edit_path": "C:\\QA\\TempUnsavedPath",
-    "valid_custom_path": "C:\\QA",
-    "invalid_path": "Z:\\non_existent_qa_invalid_dir_99999",
-    "malformed_path": "Z:hsdb/sddf/sdvsc",
     "expected_success_text": "Connection works.",
-    "expected_invalid_text": "Can't write to the folder",
-    "expected_malformed_text": "Use an absolute path."
+    "expected_failure_text": "The storage test failed.",
+    "default_header_text": "Default: local folder",
+    "storage_types": [
+      "Local folder",
+      "Google Cloud Storage",
+      "Amazon S3",
+      "S3-compatible (MinIO, R2…)",
+      "Azure Blob Storage"
+    ],
+    "type_fields": {
+      "Local folder": [],
+      "Google Cloud Storage": ["url", "service_account_json"],
+      "Amazon S3": ["url", "region", "access_key_id", "secret_access_key"],
+      "S3-compatible (MinIO, R2…)": ["url", "region", "access_key_id", "secret_access_key", "endpoint"],
+      "Azure Blob Storage": ["url", "account", "account_key"]
+    },
+    "secret_fields": ["secret_access_key", "account_key"],
+    "connection_profiles": [
+      {
+        "name": "S3-compatible (Floci)",
+        "type": "S3-compatible (MinIO, R2…)",
+        "fields": {"url": "s3://velora-test", "region": "us-east-1", "endpoint": "http://localhost:4566"},
+        "env_fields": {
+          "access_key_id": {"env": "FLOCI_ACCESS_KEY_ID", "default": "test"},
+          "secret_access_key": {"env": "FLOCI_SECRET_ACCESS_KEY", "default": "test"}
+        }
+      },
+      {
+        "name": "Azure Blob (Azurite)",
+        "type": "Azure Blob Storage",
+        "fields": {"url": "az://velora-test", "account": "devstoreaccount1"},
+        "env_fields": {
+          "account_key": {"env": "AZURITE_ACCOUNT_KEY", "default": ""}
+        }
+      }
+    ],
+    "negative_profiles": [
+      {
+        "name": "S3 missing bucket",
+        "base": "S3-compatible (Floci)",
+        "fields": {"url": "s3://velora-missing-bucket"}
+      },
+      {
+        "name": "S3 unreachable endpoint",
+        "base": "S3-compatible (Floci)",
+        "fields": {"endpoint": "http://localhost:4599"}
+      }
+    ],
+    "malformed_url": {
+      "base": "S3-compatible (Floci)",
+      "fields": {"url": "velora-test"},
+      "expected_field": "url",
+      "expected_error_text": "Start with s3://."
+    }
   },
   "ai_model": {
     "managed_by_config_text": "Managed by the server config.",
