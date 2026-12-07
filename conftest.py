@@ -343,11 +343,11 @@ def session_auth_state(
         except Exception:
             cached_idb = []
 
-    if cached_idb and _is_valid_state_file(AUTH_STATE_FILE):
+    if _is_valid_state_file(AUTH_STATE_FILE):
         if AUTH_TOKEN_FILE.is_file():
             cached_token = AUTH_TOKEN_FILE.read_text(encoding="utf-8").strip() or None
         if _is_token_fresh(cached_token):
-            logger.info("Reusing existing session auth state (%d IDB items) from %s", len(cached_idb), AUTH_DIR)
+            logger.info("Reusing existing session auth state from %s", AUTH_DIR)
             return AUTH_STATE_FILE, cached_idb, cached_token
         logger.info("Cached bearer token is missing or expired; regenerating fresh session auth state")
 
@@ -816,11 +816,28 @@ def authenticated_user(
         target_url = f"{app_config.base_url}/app"
         browser_session.page.goto(target_url, wait_until="domcontentloaded")
 
+        # Wait for either authenticated workspace or redirect to /sign-in after async /v1/auth/refresh
+        auth_settlement = browser_session.page.locator(
+            'h1:has-text("What are you building?"), #email'
+        ).first
         try:
-            browser_session.page.wait_for_url(
-                re.compile(r".*/app($|/.*)"),
-                timeout=app_config.navigation_timeout_ms,
-            )
+            auth_settlement.wait_for(state="visible", timeout=app_config.navigation_timeout_ms)
+        except Exception:
+            pass
+
+        current_url = browser_session.page.url
+        if "/sign-in" in current_url or browser_session.page.locator("#email").is_visible():
+            logger.warning("Session auth state invalidated (redirected to /sign-in); falling back to interactive UI login")
+            login_page.login_and_wait_for_app(users.email, users.password)
+            browser_session.page.wait_for_timeout(500)
+            try:
+                AUTH_DIR.mkdir(parents=True, exist_ok=True)
+                browser_session.context.storage_state(path=str(AUTH_STATE_FILE))
+                if browser_session.bearer_token:
+                    AUTH_TOKEN_FILE.write_text(browser_session.bearer_token, encoding="utf-8")
+            except Exception as exc:
+                logger.warning("Failed to refresh session auth state file: %s", exc)
+        else:
             if not _is_token_fresh(browser_session.bearer_token):
                 browser_session.page.wait_for_timeout(1000)
                 if not _is_token_fresh(browser_session.bearer_token):
@@ -833,21 +850,18 @@ def authenticated_user(
                                 browser_session.bearer_token = refreshed
                                 break
             logger.info("Session restored successfully for %s at %s", users.email, browser_session.page.url)
-        except Exception:
-            current_url = browser_session.page.url
-            if "/sign-in" in current_url:
-                logger.warning("Session auth state invalidated; falling back to interactive UI login")
-                login_page.login_and_wait_for_app(users.email, users.password)
-                try:
-                    AUTH_DIR.mkdir(parents=True, exist_ok=True)
-                    browser_session.context.storage_state(path=str(AUTH_STATE_FILE))
-                except Exception as exc:
-                    logger.warning("Failed to refresh session auth state file: %s", exc)
     else:
         login_page.open()
         login_page.login_and_wait_for_app(users.email, users.password)
 
     return users
+
+
+@pytest.fixture(scope="function")
+def require_multi_user_auth(app_config: BaseConfig) -> None:
+    """Skip self-service sign-up and password-reset tests when AUTH_PROVIDER=single."""
+    if app_config.auth_provider == "single":
+        pytest.skip("Self-service sign-up and password reset are disabled when AUTH_PROVIDER=single.")
 
 
 @pytest.fixture(scope="function")
