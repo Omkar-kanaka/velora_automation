@@ -91,7 +91,16 @@ class SettingsPage(BasePage):
     # ------------------------------------------------------------------
     # Database Inline Form Actions (SET-02, SET-03, SET-04)
     # ------------------------------------------------------------------
+    def is_database_not_set(self, timeout_ms: int = 2000) -> bool:
+        """True when the Database card shows 'Not set' (fresh install: form open, no Edit/Cancel)."""
+        badge = self.page.locator(self.database_section).first.get_by_text("Not set", exact=True)
+        return self.is_locator_visible(badge, timeout_ms=timeout_ms)
+
     def open_database_edit_form(self) -> "SettingsPage":
+        """Open the Database form. In 'Not set' mode the form is already open, so nothing is clicked."""
+        if self.is_database_not_set(timeout_ms=1500):
+            self.wait_for_visible(self.page.locator(self.db_port_input))
+            return self
         section = self.page.locator(self.database_section).first
         edit_btn = section.get_by_role("button", name=self.edit_button_name)
         self.click_locator(edit_btn, "Database Edit button")

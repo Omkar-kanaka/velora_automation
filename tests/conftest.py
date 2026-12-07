@@ -93,6 +93,8 @@ def _apply_primary_baseline(request: pytest.FixtureRequest) -> str:
         if status >= 400:
             raise RuntimeError(f"Saving baseline database failed (HTTP {status})")
         actions.append(f"database: saved {baseline['database']}")
+        # On a fresh install, model/storage report only {needs_database: true} until a DB is saved.
+        current = settings_service.get_settings(token)
 
     # 2. AI model -> Gemini (only when not server-managed)
     saved_model = current.get("model", {})
