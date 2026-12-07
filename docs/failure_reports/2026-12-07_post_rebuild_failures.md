@@ -33,5 +33,33 @@
 
 Recommendation: (b), plus (a) to keep logins rare.
 
+## Update: rerun at 17:55 (after the auth fix and the backend restart)
+
+**Result:** 62 passed, 4 failed, 2 errors, 17 skipped. The storage emulator tests (#1, #2), the AI-credential failures (#4, #5) and the mid-run logouts (#7, #8) are **fixed**.
+
+| Test | Where it fails | Root cause | Owner |
+|------|----------------|------------|-------|
+| SET-08 Oracle | Database → Test connection | Unchanged known backend defect (#3). | Backend |
+| NEWPROJ private repository | Repository read (60 s timeout) | Unchanged (#6): `git clone` → "Invalid username or token". The GitHub PAT in `.env` still needs replacing. | QA (token) |
+| SPEC-01 download-all zip, SPEC-02 `hld.md` | `expect_download` timeout (10 s) | **New backend bug: the DB connection pool runs dry under concurrent document reads.** | Backend |
+| SPEC-02 `specification.md`, `pm.md` (setup errors) | Fixture `APIRequestContext.fetch` timeout (10 s) | Same pool bug: the fixture's API calls queued behind the frozen backend. | Backend |
+
+### New bug: concurrent document reads freeze the backend for 30 s
+- **Backend log, 12:23:51 UTC:** the specs page requested 6 documents in parallel. The **entire backend** then stalled for 30 s: even `/v1/settings` and `/v1/projects` took about 19 s. Four document requests ended in HTTP 500 with
+  `QueuePool limit of size 2 overflow 3 reached, connection timed out, timeout 30.00`.
+  Seconds earlier, the same 10 documents fetched one at a time took about 35 ms each. No request was left hanging, so this is not a leak.
+- **Reproduced directly against the API** (`GET /v1/runs/{id}/documents/{doc}`):
+
+  | Mode | Result |
+  |------|--------|
+  | sequential (6 docs) | all 200 |
+  | 2 or 3 concurrent | all 200 |
+  | **6 concurrent** | **about 32 s wall time; 2× 200, 4× 500** |
+
+- **Likely cause:** the pool holds only 5 connections (size 2 + overflow 3), and each document request appears to need **two** connections at once, probably a nested session (for example, the new per-user settings or storage lookup plus the document query). With six concurrent requests, each holds one connection and waits for a second, so they deadlock until the 30 s pool timeout.
+- **User impact:** real users hit this too. Opening a run's specs page (which loads the tabs in parallel) can freeze the app for 30 s and leave documents unloaded.
+- **Suggested backend fix:** do not open a second session inside a request (reuse the request's session), and/or raise `pool_size`/`max_overflow` to a sensible value (for example 10/20).
+- **Automation:** no test change. The tests correctly expose a product bug, so log it as a ticket and link it with `@pytest.mark.bug(...)` on SPEC-01/02.
+
 ## Not regressions from the storage branch
 None of the 8 failures comes from the storage/settings-first changes. The 54 passing tests include SET-00 (baseline), SET-05/06/07/07b and the project-list and spec suites.
