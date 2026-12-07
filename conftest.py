@@ -447,7 +447,28 @@ def browser_session(
             console_messages=session.console_logs,
         )
 
+    if use_session_auth:
+        _persist_latest_session_state(session)
     session.close()
+
+
+def _persist_latest_session_state(session: BrowserSession) -> None:
+    """Hand the newest login on to the next test.
+
+    The backend rotates refresh tokens and revokes a session when an already-used refresh token
+    is replayed (auth.refresh_reused). Every test restores AUTH_STATE_FILE, so the file must always
+    hold the refresh token the last browser actually received; otherwise the next test (or a long
+    test once its access token expires) replays a used token and gets logged out mid-run.
+    """
+    try:
+        if "/sign-in" in session.page.url:
+            return
+        AUTH_DIR.mkdir(parents=True, exist_ok=True)
+        session.context.storage_state(path=str(AUTH_STATE_FILE))
+        if session.bearer_token:
+            AUTH_TOKEN_FILE.write_text(session.bearer_token, encoding="utf-8")
+    except Exception as exc:
+        logger.warning("Could not save the latest session auth state: %s", exc)
 
 
 # ----------------------------------------------------------------------
